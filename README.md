@@ -3,13 +3,13 @@
 **Author:** shiva  
 **Repository:** [github.com/shiva24-24/CampusPlus](https://github.com/shiva24-24/CampusPlus.git)
 
-CampusPulse is a full-stack campus complaint management platform with **three dedicated portals** (**Student**, **Department**, and **Admin**), **locally trained GPU/CPU NLP models** (`DistilBERT` + `Flan-T5-small`), **PostgreSQL** persistence, and **JWT authentication**.
+CampusPlus is a full-stack campus complaint management platform with **three dedicated portals** (**Student**, **Department**, and **Admin**), **locally trained GPU/CPU NLP models** (`DistilBERT` + `Flan-T5-small`), **PostgreSQL** persistence, and **JWT authentication**.
 
 ---
 
 ## Table of Contents
 
-1. [Guide (What CampusPulse Does)](#1)
+1. [Guide for New Users (What CampusPlus Does)](#1-guide-for-new-users-what-campusplus-does)
 2. [End-to-End System Flow](#2-end-to-end-system-flow)
 3. [Project Structure](#3-project-structure)
 4. [System Components](#4-system-components)
@@ -21,11 +21,11 @@ CampusPulse is a full-stack campus complaint management platform with **three de
 
 ---
 
-## 1. Guide for New Users (What CampusPulse Does)
+## 1. Guide for New Users (What CampusPlus Does)
 
 In traditional college campuses, students often do not know which department handles an issue (tuition billing vs. campus Wi-Fi vs. hostel maintenance) and receive no ticket ID or status updates after reporting a problem.
 
-CampusPulse solves this with three role-isolated web portals:
+CampusPlus solves this with three role-isolated web portals:
 
 1. **Student Portal**
    - Register an account (with optional student roll/ID number) and log in securely.

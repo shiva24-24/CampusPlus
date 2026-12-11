@@ -1,0 +1,79 @@
+{
+  "gpu": "NVIDIA GeForce RTX 2050",
+  "cuda_version": "12.4",
+  "dataset_rows": 3000,
+  "train_rows": 2550,
+  "val_rows": 450,
+  "department_classifier": {
+    "base_model": "distilbert-base-uncased",
+    "val_accuracy": 1.0,
+    "val_macro_f1": 1.0,
+    "training_seconds": 360.29,
+    "classification_report": {
+      "Finance Department": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 150.0
+      },
+      "Technical Support Department": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 150.0
+      },
+      "Hostel Administration Department": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 150.0
+      },
+      "accuracy": 1.0,
+      "macro avg": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 450.0
+      },
+      "weighted avg": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 450.0
+      }
+    }
+  },
+  "problem_summarizer": {
+    "base_model": "google/flan-t5-small",
+    "best_val_loss": 0.0024,
+    "val_token_f1_sample60": 1.0,
+    "training_seconds": 792.91,
+    "sample_predictions": [
+      {
+        "input": "Hi, I cleared all no-dues formalities three days ago, but my excess fee balance of Rs. 10,000 has not been refunded to my SBI account yet. Kindly resolve this at the earliest.",
+        "target": "Pending refund of excess fee balance (Rs. 10,000) to student's SBI account after completing no-dues clearance.",
+        "predicted": "Pending refund of excess fee balance (Rs. 10,000) to student's SBI account after completing no-dues clearance."
+      },
+      {
+        "input": "Sir/Ma'am, During our practical session in Data Science Lab, desktop PC-42 has a non-functional keyboard and mouse. Can someone check this today?",
+        "target": "Workstation #42 in Data Science Lab has a non-functional keyboard and mouse.",
+        "predicted": "Workstation #42 in Data Science Lab has a non-functional keyboard and mouse."
+      },
+      {
+        "input": "Unable to submit my fee proof because my 2nd semester hostel fee receipt is showing the wrong roll number. Thanks in advance.",
+        "target": "Student's 2nd semester hostel fee receipt is showing the wrong roll number, preventing fee proof submission.",
+        "predicted": "Student's 2nd semester hostel fee receipt is showing the wrong roll number, preventing fee proof submission."
+      },
+      {
+        "input": "Urgent: On the ground floor of Block D, the bedbugs have been spotted in the mattresses for the past three days. Thanks in advance.",
+        "target": "Sanitation issue on the ground floor of Block D: bedbugs have been spotted in the mattresses.",
+        "predicted": "Sanitation issue on the ground floor of Block D: bedbugs have been spotted in the mattresses."
+      },
+      {
+        "input": "Sir/Ma'am, The Canvas LMS crashes with a 500 Internal Server Error on submission for over a week. This is causing a lot of inconvenience.",
+        "target": "Technical error on the Canvas LMS: it crashes with a 500 Internal Server Error on submission.",
+        "predicted": "Technical error on the Canvas LMS: it crashes with a 500 Internal Server Error on submission."
+      }
+    ]
+  }
+}

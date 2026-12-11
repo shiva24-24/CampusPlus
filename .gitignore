@@ -1,0 +1,16 @@
+﻿.env
+.env.*
+!.env.example
+CREDENTIALS.txt
+.vscode/
+.github/modernize/.runtime/
+__pycache__/
+*.pyc
+venv/
+myenv/
+node_modules/
+dist/
+*.safetensors
+*.bin
+*.pt
+*.pth

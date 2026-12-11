@@ -1,0 +1,158 @@
+{
+  "info": {
+    "name": "CampusPulse API",
+    "description": "AI-Powered Campus Issue Management System (Student, Department, and Admin Portals)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://127.0.0.1:8000" },
+    { "key": "token", "value": "" },
+    { "key": "complaintCode", "value": "CP-2026-0001" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Student Register",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/student/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"full_name\": \"Aarav Sharma\",\n  \"email\": \"aarav@university.edu\",\n  \"password\": \"Student@123\",\n  \"student_roll_no\": \"CS2026-042\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login (Student / Department / Admin)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@campuspulse.edu\",\n  \"password\": \"Admin@CampusPulse2026\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Get Current User",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        },
+        {
+          "name": "List Departments",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/departments"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Student Portal",
+      "item": [
+        {
+          "name": "Submit Complaint (AI Routed)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": "{{baseUrl}}/api/student/complaints",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"complaint_text\": \"The Wi-Fi in the Block C computer lab has been dropping every 10 minutes since yesterday.\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List My Complaints",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/api/student/complaints"
+          }
+        },
+        {
+          "name": "Get My Complaint Detail",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/api/student/complaints/{{complaintCode}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Department Portal",
+      "item": [
+        {
+          "name": "List Assigned Complaints",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/api/department/complaints"
+          }
+        },
+        {
+          "name": "Update Complaint Status",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": "{{baseUrl}}/api/department/complaints/{{complaintCode}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"In Progress\",\n  \"note\": \"Technician dispatched to inspect the access point.\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin Portal",
+      "item": [
+        {
+          "name": "Get Centralized Stats",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/api/admin/stats"
+          }
+        },
+        {
+          "name": "List All Complaints (Filterable)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/api/admin/complaints"
+          }
+        },
+        {
+          "name": "Reassign Complaint Department",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": "{{baseUrl}}/api/admin/complaints/{{complaintCode}}/reassign",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"department_id\": 1,\n  \"note\": \"Reassigned to Finance Department for fee verification.\"\n}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

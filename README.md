@@ -1,4 +1,4 @@
-# CampusPulse — AI-Powered Campus Issue Management System
+# CampusPlus — AI-Powered Campus Issue Management System
 
 **Author:** shiva  
 **Repository:** [github.com/shiva24-24/CampusPlus](https://github.com/shiva24-24/CampusPlus.git)

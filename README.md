@@ -9,7 +9,7 @@ CampusPulse is a full-stack campus complaint management platform with **three de
 
 ## Table of Contents
 
-1. [Guide for New Users (What CampusPulse Does)](#1-guide-for-new-users-what-campuspulse-does)
+1. [Guide (What CampusPulse Does)](#1)
 2. [End-to-End System Flow](#2-end-to-end-system-flow)
 3. [Project Structure](#3-project-structure)
 4. [System Components](#4-system-components)
@@ -46,7 +46,6 @@ CampusPulse solves this with three role-isolated web portals:
 ---
 
 ## 2. End-to-End System Flow
-
 ```mermaid
 flowchart LR
     S["Student Portal<br/>Submits Natural-Language Issue"] --> API["FastAPI Backend<br/>POST /api/student/complaints"]

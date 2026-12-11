@@ -5,14 +5,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
-from app.auth import (
-    build_user_out,
-    create_access_token,
-    get_current_user,
-    hash_password,
-    verify_password,
-)
-from app.database import get_db
+from app.core.dependencies import get_current_user
+from app.core.security import create_access_token, hash_password, verify_password
+from app.db.database import get_db
 from app.models import Department, User
 from app.schemas import (
     DepartmentOut,
@@ -21,6 +16,7 @@ from app.schemas import (
     TokenResponse,
     UserOut,
 )
+from app.services.complaint_service import build_user_out
 
 router = APIRouter(prefix="/api", tags=["Authentication & Reference"])
 
@@ -96,7 +92,6 @@ def login(
 @router.post(
     "/auth/token",
     response_model=TokenResponse,
-    include_in_schema=True,
     summary="OAuth2 password flow token endpoint (for Swagger UI Authorize)",
 )
 def login_oauth_form(

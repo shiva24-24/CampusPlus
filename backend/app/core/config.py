@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from dotenv import load_dotenv
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
 load_dotenv(BASE_DIR / ".env")
 
 
@@ -40,6 +40,7 @@ class Settings:
     MODELS_DIR: Path = Path(
         os.getenv("MODELS_DIR", str(BASE_DIR / "trained_models"))
     )
+    DATA_DIR: Path = BASE_DIR.parent / "data"
 
     CORS_ORIGINS: list[str] = [
         origin.strip()

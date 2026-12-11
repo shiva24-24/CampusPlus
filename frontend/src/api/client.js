@@ -1,8 +1,6 @@
 const TOKEN_KEY = 'campuspulse_token';
 const USER_KEY = 'campuspulse_user';
 
-export const STATUS_LIST = ['Assigned', 'Under Review', 'In Progress', 'Resolved'];
-
 export function getStoredToken() {
   return localStorage.getItem(TOKEN_KEY);
 }
@@ -85,7 +83,6 @@ export const api = {
     return request('/departments');
   },
 
-  // Student Portal
   submitComplaint(complaint_text) {
     return request('/student/complaints', {
       method: 'POST',
@@ -97,7 +94,6 @@ export const api = {
     return request('/student/complaints');
   },
 
-  // Department Portal
   getDepartmentComplaints({ status, search } = {}) {
     const params = new URLSearchParams();
     if (status) params.set('status', status);
@@ -113,7 +109,6 @@ export const api = {
     });
   },
 
-  // Admin Portal
   getAdminStats() {
     return request('/admin/stats');
   },

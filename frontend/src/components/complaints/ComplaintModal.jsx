@@ -9,13 +9,13 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { STATUS_LIST } from '../api/client';
-import { DepartmentBadge, StatusBadge, formatDateTime } from './Badges';
+import { STATUS_LIST, formatDateTime } from '../../utils/formatters';
+import { DepartmentBadge, StatusBadge } from '../common/Badges';
 
 export default function ComplaintModal({
   complaint,
   onClose,
-  mode = 'student', // 'student' | 'department' | 'admin'
+  mode = 'student',
   departments = [],
   onUpdateStatus,
   onReassignDepartment,
@@ -109,7 +109,6 @@ export default function ComplaintModal({
         </div>
 
         <div className="modal-body">
-          {/* Department & AI Info */}
           <div className="detail-grid">
             <div className="detail-box">
               <span className="detail-label">Assigned Department</span>
@@ -118,7 +117,7 @@ export default function ComplaintModal({
               </div>
               {wasReassigned && (
                 <p className="detail-subhint">
-                  Originally classified by AI as{' '}
+                  Initially assigned to{' '}
                   <strong>{complaint.ai_identified_department}</strong>
                 </p>
               )}
@@ -136,7 +135,6 @@ export default function ComplaintModal({
             </div>
           </div>
 
-          {/* Student Info (shown to Dept & Admin, or compact on Student) */}
           <div className="detail-card">
             <div className="detail-card-head">
               <User size={15} />
@@ -158,7 +156,6 @@ export default function ComplaintModal({
             </div>
           </div>
 
-          {/* Clear Problem Description */}
           <div className="detail-card ai-highlight-card">
             <div className="detail-card-head">
               <FileText size={16} />
@@ -167,7 +164,6 @@ export default function ComplaintModal({
             <p className="clear-desc-text">{complaint.clear_description}</p>
           </div>
 
-          {/* Original Student Complaint */}
           <div className="detail-card">
             <div className="detail-card-head">
               <FileText size={15} />
@@ -178,7 +174,6 @@ export default function ComplaintModal({
 
           {actionError && <div className="alert-error">{actionError}</div>}
 
-          {/* Department / Admin Status Update Action */}
           {canUpdateStatus && (
             <form className="action-panel" onSubmit={handleStatusSubmit}>
               <h4 className="action-panel-title">Update Complaint Progress</h4>
@@ -227,7 +222,6 @@ export default function ComplaintModal({
             </form>
           )}
 
-          {/* Admin Department Reassignment Action */}
           {canReassign && (
             <form
               className="action-panel action-panel-reassign"
@@ -286,11 +280,10 @@ export default function ComplaintModal({
             </form>
           )}
 
-          {/* Status History Timeline */}
           <div className="timeline-section">
             <div className="detail-card-head">
               <History size={16} />
-              <span>Status & Routing History</span>
+              <span>Status &amp; Routing History</span>
             </div>
             <div className="timeline-list">
               {(complaint.status_history || []).map((item) => (
@@ -310,7 +303,7 @@ export default function ComplaintModal({
                         )}
                         {item.old_department_name && item.new_department_name && (
                           <span className="timeline-reassigned-tag">
-                            {item.old_department_name} → {item.new_department_name}
+                            {item.old_department_name} &rarr; {item.new_department_name}
                           </span>
                         )}
                       </div>

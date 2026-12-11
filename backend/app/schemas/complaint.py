@@ -1,9 +1,8 @@
-"""Pydantic request and response schemas for CampusPulse API."""
+"""Complaint request and response schemas."""
 
 from datetime import datetime
 from typing import Literal, Optional
 from pydantic import BaseModel, Field, field_validator
-
 
 DepartmentName = Literal[
     "Finance Department",
@@ -18,70 +17,6 @@ ComplaintStatus = Literal[
     "Resolved",
 ]
 
-
-# --- Auth Schemas ---
-
-class StudentRegisterRequest(BaseModel):
-    full_name: str = Field(..., min_length=2, max_length=120)
-    email: str = Field(..., min_length=5, max_length=150)
-    password: str = Field(..., min_length=6, max_length=128)
-    student_roll_no: Optional[str] = Field(None, max_length=50)
-
-    @field_validator("email")
-    @classmethod
-    def normalize_email(cls, v: str) -> str:
-        cleaned = v.strip().lower()
-        if "@" not in cleaned or "." not in cleaned.split("@")[-1]:
-            raise ValueError("Please provide a valid email address.")
-        return cleaned
-
-    @field_validator("full_name")
-    @classmethod
-    def clean_name(cls, v: str) -> str:
-        return v.strip()
-
-
-class LoginRequest(BaseModel):
-    email: str = Field(..., min_length=3, max_length=150)
-    password: str = Field(..., min_length=1, max_length=128)
-
-    @field_validator("email")
-    @classmethod
-    def normalize_email(cls, v: str) -> str:
-        return v.strip().lower()
-
-
-class UserOut(BaseModel):
-    id: int
-    full_name: str
-    email: str
-    role: str
-    student_roll_no: Optional[str] = None
-    department_id: Optional[int] = None
-    department_name: Optional[str] = None
-    created_at: datetime
-
-    model_config = {"from_attributes": True}
-
-
-class TokenResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-    user: UserOut
-
-
-# --- Department Schemas ---
-
-class DepartmentOut(BaseModel):
-    id: int
-    name: str
-    code: str
-    description: Optional[str] = None
-
-    model_config = {"from_attributes": True}
-
-
-# --- Complaint Schemas ---
 
 class ComplaintCreateRequest(BaseModel):
     complaint_text: str = Field(..., min_length=10, max_length=4000)
@@ -157,26 +92,3 @@ class ComplaintOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     status_history: list[StatusHistoryOut] = []
-
-
-# --- Admin Analytics Schemas ---
-
-class DepartmentStatOut(BaseModel):
-    department_id: int
-    department_name: str
-    department_code: str
-    total: int
-    assigned: int
-    under_review: int
-    in_progress: int
-    resolved: int
-
-
-class AdminStatsOut(BaseModel):
-    total_complaints: int
-    assigned: int
-    under_review: int
-    in_progress: int
-    resolved: int
-    total_students: int
-    departments: list[DepartmentStatOut]

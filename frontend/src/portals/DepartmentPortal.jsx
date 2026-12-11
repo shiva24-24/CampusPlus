@@ -5,14 +5,16 @@ import {
   Clock,
   Inbox,
   RefreshCw,
-  Search,
   SearchCheck,
   SlidersHorizontal,
   Wrench,
 } from 'lucide-react';
-import { STATUS_LIST, api } from '../api/client';
-import { DepartmentBadge, StatusBadge, formatDateTime } from './Badges';
-import ComplaintModal from './ComplaintModal';
+import { api } from '../api/client';
+import { formatDateTime } from '../utils/formatters';
+import { DepartmentBadge, StatusBadge } from '../components/common/Badges';
+import ComplaintFilters from '../components/common/ComplaintFilters';
+import KpiCard from '../components/common/KpiCard';
+import ComplaintModal from '../components/complaints/ComplaintModal';
 
 export default function DepartmentPortal({ user }) {
   const [complaints, setComplaints] = useState([]);
@@ -42,15 +44,13 @@ export default function DepartmentPortal({ user }) {
     loadComplaints();
   }, [loadComplaints]);
 
-  const counts = useMemo(() => {
-    return {
-      total: complaints.length,
-      assigned: complaints.filter((c) => c.status === 'Assigned').length,
-      review: complaints.filter((c) => c.status === 'Under Review').length,
-      progress: complaints.filter((c) => c.status === 'In Progress').length,
-      resolved: complaints.filter((c) => c.status === 'Resolved').length,
-    };
-  }, [complaints]);
+  const counts = useMemo(() => ({
+    total: complaints.length,
+    assigned: complaints.filter((c) => c.status === 'Assigned').length,
+    review: complaints.filter((c) => c.status === 'Under Review').length,
+    progress: complaints.filter((c) => c.status === 'In Progress').length,
+    resolved: complaints.filter((c) => c.status === 'Resolved').length,
+  }), [complaints]);
 
   const visibleComplaints = useMemo(() => {
     return complaints.filter((c) => {
@@ -80,76 +80,31 @@ export default function DepartmentPortal({ user }) {
 
   return (
     <div className="portal-content">
-      {/* Department Banner */}
       <section className="dept-hero-banner">
         <div>
           <span className="dept-hero-kicker">Department Workspace</span>
           <h2 className="dept-hero-title">{user.department_name}</h2>
           <p className="dept-hero-sub">
-            Review AI-routed student issues assigned exclusively to your
-            department and keep resolution progress transparent.
+            Review student issues assigned exclusively to your department and keep resolution progress transparent.
           </p>
         </div>
         <DepartmentBadge departmentName={user.department_name} />
       </section>
 
-      {/* KPI Strip */}
       <section className="kpi-grid kpi-grid-5">
-        <div className="kpi-card">
-          <div className="kpi-icon kpi-indigo">
-            <ClipboardList size={19} />
-          </div>
-          <div>
-            <span className="kpi-label">Total Assigned</span>
-            <strong className="kpi-value">{counts.total}</strong>
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-icon kpi-blue">
-            <Clock size={19} />
-          </div>
-          <div>
-            <span className="kpi-label">Assigned</span>
-            <strong className="kpi-value">{counts.assigned}</strong>
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-icon kpi-amber">
-            <SearchCheck size={19} />
-          </div>
-          <div>
-            <span className="kpi-label">Under Review</span>
-            <strong className="kpi-value">{counts.review}</strong>
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-icon kpi-purple">
-            <Wrench size={19} />
-          </div>
-          <div>
-            <span className="kpi-label">In Progress</span>
-            <strong className="kpi-value">{counts.progress}</strong>
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-icon kpi-emerald">
-            <CheckCircle2 size={19} />
-          </div>
-          <div>
-            <span className="kpi-label">Resolved</span>
-            <strong className="kpi-value">{counts.resolved}</strong>
-          </div>
-        </div>
+        <KpiCard icon={ClipboardList} toneClass="kpi-indigo" label="Total Assigned" value={counts.total} />
+        <KpiCard icon={Clock} toneClass="kpi-blue" label="Assigned" value={counts.assigned} />
+        <KpiCard icon={SearchCheck} toneClass="kpi-amber" label="Under Review" value={counts.review} />
+        <KpiCard icon={Wrench} toneClass="kpi-purple" label="In Progress" value={counts.progress} />
+        <KpiCard icon={CheckCircle2} toneClass="kpi-emerald" label="Resolved" value={counts.resolved} />
       </section>
 
-      {/* Assigned Complaints Queue */}
       <section className="panel-card">
         <div className="panel-header panel-header-wrap">
           <div>
             <h2 className="panel-title">Department Complaint Queue</h2>
             <p className="panel-subtitle">
-              Click any complaint to inspect student details, original text, AI
-              summary, and update its status.
+              Click any complaint to inspect student details, original text, summary, and update its status.
             </p>
           </div>
           <button
@@ -163,31 +118,13 @@ export default function DepartmentPortal({ user }) {
           </button>
         </div>
 
-        <div className="filter-toolbar">
-          <div className="status-pills">
-            {['All', ...STATUS_LIST].map((st) => (
-              <button
-                key={st}
-                type="button"
-                className={`filter-pill ${
-                  statusFilter === st ? 'is-active' : ''
-                }`}
-                onClick={() => setStatusFilter(st)}
-              >
-                {st}
-              </button>
-            ))}
-          </div>
-          <div className="search-box">
-            <Search size={15} />
-            <input
-              type="text"
-              placeholder="Search ID, student name, roll no, issue..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-        </div>
+        <ComplaintFilters
+          statusFilter={statusFilter}
+          onStatusChange={setStatusFilter}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder="Search ID, student name, roll no, issue..."
+        />
 
         {error && <div className="alert-error">{error}</div>}
 
@@ -209,7 +146,7 @@ export default function DepartmentPortal({ user }) {
                 <tr>
                   <th>Complaint ID</th>
                   <th>Student</th>
-                  <th>AI Clear Problem Description</th>
+                  <th>Problem Description</th>
                   <th>Status</th>
                   <th>Updated</th>
                   <th className="text-right">Action</th>
@@ -243,9 +180,7 @@ export default function DepartmentPortal({ user }) {
                     <td>
                       <StatusBadge status={item.status} />
                     </td>
-                    <td className="timestamp-cell">
-                      {formatDateTime(item.updated_at)}
-                    </td>
+                    <td className="timestamp-cell">{formatDateTime(item.updated_at)}</td>
                     <td className="text-right">
                       <button
                         type="button"

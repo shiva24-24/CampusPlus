@@ -5,13 +5,15 @@ import {
   FilePlus2,
   History,
   RefreshCw,
-  Search,
   Send,
   Wrench,
 } from 'lucide-react';
-import { STATUS_LIST, api } from '../api/client';
-import { DepartmentBadge, StatusBadge, formatDateTime } from './Badges';
-import ComplaintModal from './ComplaintModal';
+import { api } from '../api/client';
+import { formatDateTime } from '../utils/formatters';
+import { DepartmentBadge, StatusBadge } from '../components/common/Badges';
+import ComplaintFilters from '../components/common/ComplaintFilters';
+import KpiCard from '../components/common/KpiCard';
+import ComplaintModal from '../components/complaints/ComplaintModal';
 
 export default function StudentPortal() {
   const [complaints, setComplaints] = useState([]);
@@ -63,11 +65,7 @@ export default function StudentPortal() {
   const stats = useMemo(() => {
     const active = complaints.filter((c) => c.status !== 'Resolved').length;
     const resolved = complaints.filter((c) => c.status === 'Resolved').length;
-    return {
-      total: complaints.length,
-      active,
-      resolved,
-    };
+    return { total: complaints.length, active, resolved };
   }, [complaints]);
 
   const filteredComplaints = useMemo(() => {
@@ -88,45 +86,18 @@ export default function StudentPortal() {
 
   return (
     <div className="portal-content">
-      {/* KPI Row */}
       <section className="kpi-grid kpi-grid-3">
-        <div className="kpi-card">
-          <div className="kpi-icon kpi-indigo">
-            <FilePlus2 size={20} />
-          </div>
-          <div>
-            <span className="kpi-label">Total Complaints</span>
-            <strong className="kpi-value">{stats.total}</strong>
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-icon kpi-amber">
-            <Clock size={20} />
-          </div>
-          <div>
-            <span className="kpi-label">Active &amp; In Progress</span>
-            <strong className="kpi-value">{stats.active}</strong>
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-icon kpi-emerald">
-            <CheckCircle2 size={20} />
-          </div>
-          <div>
-            <span className="kpi-label">Resolved Issues</span>
-            <strong className="kpi-value">{stats.resolved}</strong>
-          </div>
-        </div>
+        <KpiCard icon={FilePlus2} toneClass="kpi-indigo" label="Total Complaints" value={stats.total} />
+        <KpiCard icon={Clock} toneClass="kpi-amber" label="Active & In Progress" value={stats.active} />
+        <KpiCard icon={CheckCircle2} toneClass="kpi-emerald" label="Resolved Issues" value={stats.resolved} />
       </section>
 
-      {/* Submit Complaint Card */}
       <section className="panel-card">
         <div className="panel-header">
           <div>
             <h2 className="panel-title">Submit a Complaint</h2>
             <p className="panel-subtitle">
-              Describe your campus issue and it will be assigned to the
-              appropriate department.
+              Describe your campus issue and it will be assigned to the appropriate department.
             </p>
           </div>
         </div>
@@ -146,9 +117,7 @@ export default function StudentPortal() {
           {submitError && <div className="alert-error">{submitError}</div>}
 
           <div className="form-actions-bar">
-            <span className="char-counter">
-              {complaintText.length} / 4000 characters
-            </span>
+            <span className="char-counter">{complaintText.length} / 4000 characters</span>
             <button
               type="submit"
               className="btn-primary"
@@ -160,7 +129,6 @@ export default function StudentPortal() {
           </div>
         </form>
 
-        {/* Submission Confirmation Banner */}
         {latestCreated && (
           <div className="ai-result-banner">
             <div className="ai-banner-top">
@@ -188,23 +156,18 @@ export default function StudentPortal() {
               </div>
               <div>
                 <span className="ai-output-label">Problem Description</span>
-                <p className="ai-output-text">
-                  {latestCreated.clear_description}
-                </p>
+                <p className="ai-output-text">{latestCreated.clear_description}</p>
               </div>
             </div>
           </div>
         )}
       </section>
 
-      {/* Previously Submitted Complaints */}
       <section className="panel-card">
         <div className="panel-header panel-header-wrap">
           <div>
             <h2 className="panel-title">My Complaints</h2>
-            <p className="panel-subtitle">
-              Track complaint status and department updates.
-            </p>
+            <p className="panel-subtitle">Track complaint status and department updates.</p>
           </div>
           <button
             type="button"
@@ -217,31 +180,12 @@ export default function StudentPortal() {
           </button>
         </div>
 
-        <div className="filter-toolbar">
-          <div className="status-pills">
-            {['All', ...STATUS_LIST].map((st) => (
-              <button
-                key={st}
-                type="button"
-                className={`filter-pill ${
-                  statusFilter === st ? 'is-active' : ''
-                }`}
-                onClick={() => setStatusFilter(st)}
-              >
-                {st}
-              </button>
-            ))}
-          </div>
-          <div className="search-box">
-            <Search size={15} />
-            <input
-              type="text"
-              placeholder="Search ID, department, or issue..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-        </div>
+        <ComplaintFilters
+          statusFilter={statusFilter}
+          onStatusChange={setStatusFilter}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+        />
 
         {error && <div className="alert-error">{error}</div>}
 
@@ -262,8 +206,7 @@ export default function StudentPortal() {
               const staffUpdates = (item.status_history || []).filter(
                 (h) => h.updated_by_role !== 'student'
               );
-              const latestStaffUpdate =
-                staffUpdates[staffUpdates.length - 1] || null;
+              const latestStaffUpdate = staffUpdates[staffUpdates.length - 1] || null;
               return (
                 <article key={item.id} className="complaint-card">
                   <div className="complaint-card-top">
@@ -274,14 +217,11 @@ export default function StudentPortal() {
                     <StatusBadge status={item.status} />
                   </div>
 
-                  <p className="complaint-clear-summary">
-                    {item.clear_description}
-                  </p>
+                  <p className="complaint-clear-summary">{item.clear_description}</p>
 
                   {latestStaffUpdate?.note && (
                     <div className="latest-update-strip">
-                      <strong>Department update:</strong>{' '}
-                      {latestStaffUpdate.note}
+                      <strong>Department update:</strong> {latestStaffUpdate.note}
                     </div>
                   )}
 
@@ -296,9 +236,7 @@ export default function StudentPortal() {
                       onClick={() => setSelectedComplaint(item)}
                     >
                       <History size={14} />
-                      <span>
-                        Track Status ({item.status_history?.length || 1})
-                      </span>
+                      <span>Track Status ({item.status_history?.length || 1})</span>
                     </button>
                   </div>
                 </article>

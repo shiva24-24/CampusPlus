@@ -15,7 +15,7 @@ from transformers import (
     AutoTokenizer,
 )
 
-from app.config import settings
+from app.core.config import settings
 from app.models import VALID_DEPARTMENTS
 
 logger = logging.getLogger(__name__)
@@ -24,7 +24,7 @@ _LOAD_LOCK = threading.Lock()
 
 @dataclass(frozen=True)
 class AIAnalysisResult:
-    """Exact two primary outputs produced by the CampusPulse AI Agent."""
+    """Exact two primary outputs produced by the CampusPulse AI pipeline."""
 
     department: str
     clear_problem_description: str
@@ -41,7 +41,7 @@ class LocalComplaintModels:
         if not clf_dir.exists() or not sum_dir.exists():
             raise FileNotFoundError(
                 f"Trained models not found in {settings.MODELS_DIR}. "
-                "Run `python train_models.py` first."
+                "Run `python scripts/train_models.py` first."
             )
 
         logger.info("Loading CampusPulse trained models onto %s...", self.device)
@@ -135,10 +135,5 @@ def preload_models() -> None:
 
 
 def analyze_complaint(complaint_text: str) -> AIAnalysisResult:
-    """
-    Analyze a student's complaint using the locally trained GPU/CPU models:
-    1. Identified Department (DistilBERT classifier)
-    2. Clear Problem Description (Flan-T5 seq2seq summarizer)
-    """
-    models = _get_local_models()
-    return models.predict(complaint_text)
+    """Analyze a student complaint using local DistilBERT + Flan-T5 models."""
+    return _get_local_models().predict(complaint_text)

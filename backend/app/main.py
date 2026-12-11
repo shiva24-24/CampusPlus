@@ -4,11 +4,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.ai_agent import preload_models
-from app.config import settings
-from app.database import Base, SessionLocal, engine
+from app.core.config import settings
+from app.db.database import Base, SessionLocal, engine
+from app.db.seed import seed_database
 from app.routers import admin_router, auth_router, department_router, student_router
-from app.seed import seed_database
+from app.services.ai_service import preload_models
 
 
 def initialize_database() -> None:

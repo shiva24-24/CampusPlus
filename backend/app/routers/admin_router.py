@@ -1,37 +1,29 @@
 """Admin Portal API routes for centralized monitoring and reassignment."""
 
-from datetime import datetime, timezone
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_
-from sqlalchemy.orm import Session, joinedload
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
 
-from app.auth import require_admin, serialize_complaint
-from app.database import get_db
-from app.models import (
-    Complaint,
-    ComplaintStatusHistory,
-    Department,
-    User,
-    VALID_STATUSES,
-)
+from app.core.dependencies import require_admin
+from app.db.database import get_db
+from app.models import Complaint, User
 from app.schemas import (
     AdminStatsOut,
     ComplaintOut,
-    DepartmentStatOut,
     ReassignDepartmentRequest,
     StatusUpdateRequest,
 )
+from app.services.complaint_service import (
+    apply_complaint_filters,
+    base_complaint_query,
+    compute_admin_stats,
+    get_complaint_or_404,
+    reassign_complaint_department,
+    serialize_complaint,
+    update_complaint_status,
+)
 
 router = APIRouter(prefix="/api/admin", tags=["Admin Portal"])
-
-
-def _complaint_query(db: Session):
-    return db.query(Complaint).options(
-        joinedload(Complaint.student),
-        joinedload(Complaint.department),
-        joinedload(Complaint.status_history),
-    )
 
 
 @router.get(
@@ -40,59 +32,10 @@ def _complaint_query(db: Session):
     summary="Get centralized complaint statistics across all departments and statuses",
 )
 def get_admin_stats(
-    current_user: User = Depends(require_admin),
+    _current_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    departments = db.query(Department).order_by(Department.id.asc()).all()
-    total_students = db.query(func.count(User.id)).filter(User.role == "student").scalar() or 0
-
-    rows = (
-        db.query(
-            Complaint.department_id,
-            Complaint.status,
-            func.count(Complaint.id),
-        )
-        .group_by(Complaint.department_id, Complaint.status)
-        .all()
-    )
-
-    counts_by_dept: dict[int, dict[str, int]] = {
-        dept.id: {s: 0 for s in VALID_STATUSES} for dept in departments
-    }
-    for dept_id, comp_status, cnt in rows:
-        if dept_id in counts_by_dept and comp_status in counts_by_dept[dept_id]:
-            counts_by_dept[dept_id][comp_status] = int(cnt)
-
-    dept_stats: list[DepartmentStatOut] = []
-    totals = {s: 0 for s in VALID_STATUSES}
-
-    for dept in departments:
-        d_counts = counts_by_dept[dept.id]
-        dept_total = sum(d_counts.values())
-        for s in VALID_STATUSES:
-            totals[s] += d_counts[s]
-        dept_stats.append(
-            DepartmentStatOut(
-                department_id=dept.id,
-                department_name=dept.name,
-                department_code=dept.code,
-                total=dept_total,
-                assigned=d_counts["Assigned"],
-                under_review=d_counts["Under Review"],
-                in_progress=d_counts["In Progress"],
-                resolved=d_counts["Resolved"],
-            )
-        )
-
-    return AdminStatsOut(
-        total_complaints=sum(totals.values()),
-        assigned=totals["Assigned"],
-        under_review=totals["Under Review"],
-        in_progress=totals["In Progress"],
-        resolved=totals["Resolved"],
-        total_students=int(total_students),
-        departments=dept_stats,
-    )
+    return compute_admin_stats(db)
 
 
 @router.get(
@@ -108,35 +51,15 @@ def list_all_complaints(
     search: Optional[str] = Query(
         None, description="Search by complaint ID, student, or description"
     ),
-    current_user: User = Depends(require_admin),
+    _current_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    query = _complaint_query(db)
-
-    if department_id is not None:
-        query = query.filter(Complaint.department_id == department_id)
-
-    if status_filter:
-        if status_filter not in VALID_STATUSES:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Invalid status filter. Must be one of: {', '.join(VALID_STATUSES)}",
-            )
-        query = query.filter(Complaint.status == status_filter)
-
-    if search and search.strip():
-        term = f"%{search.strip()}%"
-        query = query.join(Complaint.student).filter(
-            or_(
-                Complaint.complaint_code.ilike(term),
-                Complaint.original_text.ilike(term),
-                Complaint.clear_description.ilike(term),
-                User.full_name.ilike(term),
-                User.email.ilike(term),
-                User.student_roll_no.ilike(term),
-            )
-        )
-
+    query = apply_complaint_filters(
+        base_complaint_query(db),
+        department_id=department_id,
+        status_filter=status_filter,
+        search=search,
+    )
     complaints = query.order_by(Complaint.created_at.desc()).all()
     return [serialize_complaint(c) for c in complaints]
 
@@ -148,20 +71,10 @@ def list_all_complaints(
 )
 def get_admin_complaint(
     complaint_code: str,
-    current_user: User = Depends(require_admin),
+    _current_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    complaint = (
-        _complaint_query(db)
-        .filter(Complaint.complaint_code == complaint_code)
-        .first()
-    )
-    if complaint is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Complaint not found.",
-        )
-    return serialize_complaint(complaint)
+    return serialize_complaint(get_complaint_or_404(db, complaint_code))
 
 
 @router.patch(
@@ -169,68 +82,16 @@ def get_admin_complaint(
     response_model=ComplaintOut,
     summary="Reassign a complaint to another department",
 )
-def reassign_complaint_department(
+def reassign_complaint(
     complaint_code: str,
     payload: ReassignDepartmentRequest,
     current_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    complaint = (
-        _complaint_query(db)
-        .filter(Complaint.complaint_code == complaint_code)
-        .first()
+    complaint = get_complaint_or_404(db, complaint_code)
+    return reassign_complaint_department(
+        db, complaint, current_user, payload.department_id, payload.note
     )
-    if complaint is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Complaint not found.",
-        )
-
-    target_dept = (
-        db.query(Department)
-        .filter(Department.id == payload.department_id)
-        .first()
-    )
-    if target_dept is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Target department not found.",
-        )
-
-    if complaint.department_id == target_dept.id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Complaint is already assigned to {target_dept.name}.",
-        )
-
-    old_dept_name = complaint.department.name
-    complaint.department_id = target_dept.id
-    complaint.updated_at = datetime.now(timezone.utc)
-
-    note = (
-        payload.note
-        or f"Reassigned by Admin from {old_dept_name} to {target_dept.name}."
-    )
-    history = ComplaintStatusHistory(
-        complaint_id=complaint.id,
-        old_status=complaint.status,
-        new_status=complaint.status,
-        old_department_name=old_dept_name,
-        new_department_name=target_dept.name,
-        note=note,
-        updated_by_id=current_user.id,
-        updated_by_name=current_user.full_name,
-        updated_by_role="admin",
-    )
-    db.add(history)
-    db.commit()
-
-    refreshed = (
-        _complaint_query(db)
-        .filter(Complaint.id == complaint.id)
-        .first()
-    )
-    return serialize_complaint(refreshed)
 
 
 @router.patch(
@@ -244,42 +105,7 @@ def admin_update_complaint_status(
     current_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    complaint = (
-        _complaint_query(db)
-        .filter(Complaint.complaint_code == complaint_code)
-        .first()
+    complaint = get_complaint_or_404(db, complaint_code)
+    return update_complaint_status(
+        db, complaint, current_user, payload.status, payload.note
     )
-    if complaint is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Complaint not found.",
-        )
-
-    old_status = complaint.status
-    if old_status == payload.status and not payload.note:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Provide a new status or a note to record an update.",
-        )
-
-    complaint.status = payload.status
-    complaint.updated_at = datetime.now(timezone.utc)
-
-    history = ComplaintStatusHistory(
-        complaint_id=complaint.id,
-        old_status=old_status,
-        new_status=payload.status,
-        note=payload.note or f"Status updated by Admin from {old_status} to {payload.status}.",
-        updated_by_id=current_user.id,
-        updated_by_name=current_user.full_name,
-        updated_by_role="admin",
-    )
-    db.add(history)
-    db.commit()
-
-    refreshed = (
-        _complaint_query(db)
-        .filter(Complaint.id == complaint.id)
-        .first()
-    )
-    return serialize_complaint(refreshed)

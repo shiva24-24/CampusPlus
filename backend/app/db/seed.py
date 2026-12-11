@@ -1,8 +1,9 @@
 """Database initialization and seeding for departments, staff, and admin."""
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.auth import hash_password
+from app.core.security import hash_password
 from app.models import Department, User
 
 DEFAULT_DEPARTMENTS = [
@@ -60,7 +61,16 @@ def seed_database(db: Session) -> None:
     dept_map: dict[str, Department] = {}
 
     for dept_data in DEFAULT_DEPARTMENTS:
-        dept = db.query(Department).filter(Department.name == dept_data["name"]).first()
+        dept = (
+            db.query(Department)
+            .filter(
+                or_(
+                    Department.name == dept_data["name"],
+                    Department.code == dept_data["code"],
+                )
+            )
+            .first()
+        )
         if dept is None:
             dept = Department(**dept_data)
             db.add(dept)

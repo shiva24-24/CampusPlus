@@ -27,7 +27,7 @@ from transformers import (
     get_linear_schedule_with_warmup,
 )
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_PATH = BASE_DIR.parent / "data" / "complaints_dataset.csv"
 MODELS_DIR = BASE_DIR / "trained_models"
 CLASSIFIER_DIR = MODELS_DIR / "department_classifier"

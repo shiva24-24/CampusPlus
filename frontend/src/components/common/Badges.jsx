@@ -9,21 +9,6 @@ import {
   Wrench,
 } from 'lucide-react';
 
-export function formatDateTime(value) {
-  if (!value) return '—';
-  try {
-    return new Intl.DateTimeFormat('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(value));
-  } catch {
-    return value;
-  }
-}
-
 export function StatusBadge({ status }) {
   const map = {
     Assigned: { cls: 'badge-assigned', icon: Clock },

@@ -1,25 +1,30 @@
 """Department Portal API routes (strictly scoped to the staff member's department)."""
 
-from datetime import datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
-from app.auth import require_department, serialize_complaint
-from app.database import get_db
-from app.models import Complaint, ComplaintStatusHistory, User, VALID_STATUSES
+from app.core.dependencies import require_department
+from app.db.database import get_db
+from app.models import Complaint, User
 from app.schemas import ComplaintOut, StatusUpdateRequest
+from app.services.complaint_service import (
+    apply_complaint_filters,
+    base_complaint_query,
+    get_complaint_or_404,
+    serialize_complaint,
+    update_complaint_status,
+)
 
 router = APIRouter(prefix="/api/department", tags=["Department Portal"])
 
 
-def _complaint_query(db: Session):
-    return db.query(Complaint).options(
-        joinedload(Complaint.student),
-        joinedload(Complaint.department),
-        joinedload(Complaint.status_history),
-    )
+def _ensure_department_ownership(complaint: Complaint, staff_user: User) -> None:
+    if complaint.department_id != staff_user.department_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only access complaints assigned to your department.",
+        )
 
 
 @router.get(
@@ -37,31 +42,12 @@ def list_department_complaints(
     current_user: User = Depends(require_department),
     db: Session = Depends(get_db),
 ):
-    query = _complaint_query(db).filter(
-        Complaint.department_id == current_user.department_id
+    query = apply_complaint_filters(
+        base_complaint_query(db),
+        department_id=current_user.department_id,
+        status_filter=status_filter,
+        search=search,
     )
-
-    if status_filter:
-        if status_filter not in VALID_STATUSES:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Invalid status filter. Must be one of: {', '.join(VALID_STATUSES)}",
-            )
-        query = query.filter(Complaint.status == status_filter)
-
-    if search and search.strip():
-        term = f"%{search.strip()}%"
-        query = query.join(Complaint.student).filter(
-            or_(
-                Complaint.complaint_code.ilike(term),
-                Complaint.original_text.ilike(term),
-                Complaint.clear_description.ilike(term),
-                User.full_name.ilike(term),
-                User.email.ilike(term),
-                User.student_roll_no.ilike(term),
-            )
-        )
-
     complaints = query.order_by(Complaint.created_at.desc()).all()
     return [serialize_complaint(c) for c in complaints]
 
@@ -76,21 +62,8 @@ def get_department_complaint(
     current_user: User = Depends(require_department),
     db: Session = Depends(get_db),
 ):
-    complaint = (
-        _complaint_query(db)
-        .filter(Complaint.complaint_code == complaint_code)
-        .first()
-    )
-    if complaint is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Complaint not found.",
-        )
-    if complaint.department_id != current_user.department_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You can only access complaints assigned to your department.",
-        )
+    complaint = get_complaint_or_404(db, complaint_code)
+    _ensure_department_ownership(complaint, current_user)
     return serialize_complaint(complaint)
 
 
@@ -105,47 +78,8 @@ def update_department_complaint_status(
     current_user: User = Depends(require_department),
     db: Session = Depends(get_db),
 ):
-    complaint = (
-        _complaint_query(db)
-        .filter(Complaint.complaint_code == complaint_code)
-        .first()
+    complaint = get_complaint_or_404(db, complaint_code)
+    _ensure_department_ownership(complaint, current_user)
+    return update_complaint_status(
+        db, complaint, current_user, payload.status, payload.note
     )
-    if complaint is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Complaint not found.",
-        )
-    if complaint.department_id != current_user.department_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You can only update complaints assigned to your department.",
-        )
-
-    old_status = complaint.status
-    if old_status == payload.status and not payload.note:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Provide a new status or a progress note to record an update.",
-        )
-
-    complaint.status = payload.status
-    complaint.updated_at = datetime.now(timezone.utc)
-
-    history = ComplaintStatusHistory(
-        complaint_id=complaint.id,
-        old_status=old_status,
-        new_status=payload.status,
-        note=payload.note or f"Status updated from {old_status} to {payload.status}.",
-        updated_by_id=current_user.id,
-        updated_by_name=current_user.full_name,
-        updated_by_role="department",
-    )
-    db.add(history)
-    db.commit()
-
-    refreshed = (
-        _complaint_query(db)
-        .filter(Complaint.id == complaint.id)
-        .first()
-    )
-    return serialize_complaint(refreshed)

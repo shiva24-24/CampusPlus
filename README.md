@@ -23,54 +23,58 @@ CampusPlus is a full-stack campus complaint management platform with **three ded
 
 ## 1. Guide for New Users (What CampusPlus Does)
 
-In traditional college campuses, students often do not know which department handles an issue (tuition billing vs. campus Wi-Fi vs. hostel maintenance) and receive no ticket ID or status updates after reporting a problem.
+In traditional college campuses, students often do not know which department handles an issue (tuition billing vs. campus Wi-Fi vs. hostel maintenance vs. mental health counselling) and receive no ticket ID or status updates after reporting a concern.
 
-CampusPlus solves this with three role-isolated web portals:
+CampusPlus solves this with three role-isolated web portals across **four campus departments**:
 
 1. **Student Portal**
    - Register an account (with optional student roll/ID number) and log in securely.
-   - Describe any campus issue in plain natural language.
-   - Receive an automatically generated complaint ID (`CP-YYYY-XXXX`), the assigned department, and a concise problem summary.
-   - Track live status changes (`Assigned` → `Under Review` → `In Progress` → `Resolved`) and read department/admin remarks in a chronological timeline.
-2. **Department Portal** *(Finance Department, Technical Support Department, Hostel Administration Department)*
-   - Staff log in using department-specific credentials (stored in `CREDENTIALS.txt`).
-   - View **only** complaints assigned to their own department (enforced strictly at the API layer; cross-department access returns `403 Forbidden`).
-   - Inspect student contact details, the original complaint text, and the summarized problem description.
-   - Update complaint status and attach progress notes visible to the student and administrator.
+   - Choose **General Campus Support** (automatic AI department routing) or **Mental Health Support** (stress, academic pressure, anxiety, sleep difficulties, emotional distress, or counselling requests).
+   - Receive an automatically generated request ID (`CP-YYYY-XXXX`), assigned department, problem category, priority level (`Normal` / `High` / `Urgent`), and concise problem summary.
+   - Select and book available **counselling appointment slots**, read counsellor session notes, request **follow-up appointments**, and track live status updates (`Assigned` → `Under Review` → `In Progress` → `Resolved`).
+2. **Department Portal** *(Finance Department, Technical Support Department, Hostel Administration Department, Mental Health Support Department)*
+   - Staff log in using department-specific credentials (stored locally in `CREDENTIALS.txt`).
+   - View **only** requests assigned to their own department (enforced strictly at the API layer; cross-department access returns `403 Forbidden`).
+   - Inspect student contact details, original submission text, problem category/priority, and summarized description.
+   - For **Mental Health Support Department**: assign a counsellor, publish/remove available counselling slots (`In-Person` / `Online Video`), record session completion with confidential progress notes, and handle follow-up requests.
 3. **Admin Portal**
-   - Monitor all complaints across all three departments from a centralized dashboard.
+   - Monitor all complaints and support requests across all **four** departments from a centralized dashboard.
    - View system-wide KPIs and per-department status breakdowns (`Assigned`, `Under Review`, `In Progress`, `Resolved`).
-   - Filter complaints by department, status, or keyword search.
-   - Reassign misrouted complaints to another department or update status—every change is recorded in `complaint_status_history`.
+   - Filter requests by department, status, or keyword/category search.
+   - Reassign misrouted requests to another department or update status—every change is recorded in `complaint_status_history`.
 
 ---
 
 ## 2. End-to-End System Flow
 ```mermaid
 flowchart LR
-    S["Student Portal<br/>Submits Natural-Language Issue"] --> API["FastAPI Backend<br/>POST /api/student/complaints"]
-    API --> CLF["Local GPU Model 1<br/>DistilBERT Sequence Classifier"]
+    S["Student Portal<br/>General or Mental Health Request"] --> API["FastAPI Backend<br/>POST /api/student/complaints"]
+    API --> CLF["Local GPU Model 1<br/>DistilBERT 4-Class Classifier"]
     API --> SUM["Local GPU Model 2<br/>Flan-T5-small Seq2Seq Summarizer"]
-    CLF -->|"Department Name"| SVC["Complaint Service<br/>Generates CP-YYYY-XXXX"]
+    CLF -->|"Department + Category + Priority"| SVC["Complaint & Counselling Service<br/>Generates CP-YYYY-XXXX"]
     SUM -->|"Clear Problem Description"| SVC
-    SVC --> DB["PostgreSQL<br/>complaints + complaint_status_history"]
-    DB -->|"Department-Scoped Queue"| D["Department Portal<br/>Updates Status & Notes"]
-    DB -->|"All Complaints & Stats"| A["Admin Portal<br/>Monitors, Filters & Reassigns"]
-    D -->|"PATCH /status"| DB
-    A -->|"PATCH /reassign or /status"| DB
-    DB -->|"Live Timeline Updates"| S
+    SVC --> DB["PostgreSQL<br/>complaints + status_history + counselling_slots"]
+    DB -->|"Department-Scoped Queue & Slots"| D["Department Portal<br/>Status, Counsellor & Session Notes"]
+    DB -->|"All Requests & Stats"| A["Admin Portal<br/>Monitors, Filters & Reassigns"]
+    D -->|"POST /counselling/slots & PATCH /complete"| DB
+    S -->|"POST /book-slot & POST /follow-up"| DB
+    DB -->|"Live Timeline & Appointment Details"| S
 ```
 
-### Step-by-Step Request Lifecycle
+### Step-by-Step Request & Counselling Lifecycle
 1. **Authentication**: User submits credentials to `POST /api/auth/login` (or registers via `POST /api/auth/student/register`). FastAPI verifies the `bcrypt` password hash and returns a signed `HS256` JWT token.
-2. **Startup Model Preload**: On backend boot (`lifespan` in `backend/app/main.py`), `preload_models()` loads both fine-tuned Transformer models from `backend/trained_models/` onto the CUDA GPU (or CPU fallback).
-3. **Complaint Submission**: Student posts `complaint_text` to `POST /api/student/complaints`.
-4. **Dual-Model Inference**: `app/services/ai_service.py` runs:
-   - `DistilBERT` to predict one of the 3 departments (`Finance Department`, `Technical Support Department`, `Hostel Administration Department`).
-   - `Flan-T5-small` (with prefix `"summarize complaint: "`) to generate `clear_description`.
+2. **Startup Migration & Model Preload**: On backend boot (`lifespan` in `backend/app/main.py`), `initialize_database()` creates tables, applies idempotent `ALTER TABLE` upgrades, and seeds all 4 departments + initial counselling slots; `preload_models()` loads both fine-tuned Transformer models from `backend/trained_models/` onto the CUDA GPU (or CPU fallback).
+3. **Request Submission**: Student selects **General Campus Support** or **Mental Health Support** (`preferred_department` optional) and posts `complaint_text` to `POST /api/student/complaints`.
+4. **Local AI Analysis (`app/services/ai_service.py`)**:
+   - `DistilBERT` classifies the text into one of 4 departments (`Finance Department`, `Technical Support Department`, `Hostel Administration Department`, `Mental Health Support Department`).
+   - `Flan-T5-small` (with prefix `"summarize complaint: "`) generates `clear_description`.
+   - `infer_problem_category()` and `infer_priority()` extract structured `problem_category` (e.g., `Academic Stress`, `Sleep Difficulties`, `Stress & Anxiety`, `Network & Wi-Fi`) and `priority` (`Normal`, `High`, `Urgent`).
 5. **Atomic ID & Audit Persistence**: `create_student_complaint()` inserts the `Complaint` row, calls `db.flush()` to obtain the PostgreSQL primary key `id`, formats `complaint_code = f"CP-{year}-{id:04d}"`, writes the initial `ComplaintStatusHistory` entry (`Assigned`), and commits.
-6. **Department Triage & Admin Oversight**: Department staff view their filtered queue via `GET /api/department/complaints` and record status updates (`PATCH /api/department/complaints/{complaint_code}/status`). Admin monitors `GET /api/admin/stats` and `GET /api/admin/complaints`, and can reassign (`PATCH /api/admin/complaints/{complaint_code}/reassign`).
-7. **Student Tracking**: Student checks `GET /api/student/complaints` to view the latest status and full chronological audit history.
+6. **Counsellor Assignment & Slot Publishing (Mental Health Workflow)**:
+   - Mental Health staff inspect the request, assign a counsellor (`PATCH /api/department/complaints/{complaint_code}/assign-counsellor`), and publish available timeslots (`POST /api/department/counselling/slots`).
+7. **Student Appointment Booking**: Student views available slots (`GET /api/student/counselling/slots`) and selects/books a slot (`POST /api/student/complaints/{complaint_code}/book-slot`), transitioning the request to `In Progress`.
+8. **Counselling Session Completion & Follow-Up**: After the session, staff record completion and progress notes (`PATCH /api/department/counselling/slots/{slot_id}/complete`). Students view appointment details/notes in real time and can request another session (`POST /api/student/complaints/{complaint_code}/follow-up`).
+9. **Admin Oversight**: Admin monitors `GET /api/admin/stats` and `GET /api/admin/complaints` across all 4 departments and can reassign requests (`PATCH /api/admin/complaints/{complaint_code}/reassign`).
 
 ---
 
@@ -82,14 +86,15 @@ CampusPulse/
 │   ├── app/
 │   │   ├── core/          # Config, bcrypt/JWT security, RBAC dependencies
 │   │   ├── db/            # SQLAlchemy engine, session, seeding
-│   │   ├── models/        # ORM models (Department, User, Complaint, StatusHistory)
+│   │   ├── models/        # ORM models (Department, User, Complaint, StatusHistory, CounsellingSlot)
 │   │   ├── schemas/       # Pydantic request/response schemas
-│   │   ├── services/      # Local GPU AI service & shared complaint/analytics service
+│   │   ├── services/      # Local GPU AI service & shared complaint/counselling service
 │   │   ├── routers/       # Thin FastAPI routers (auth, student, department, admin)
-│   │   └── main.py        # FastAPI entrypoint & startup model preload
+│   │   └── main.py        # FastAPI entrypoint, idempotent DB upgrade & model preload
 │   ├── scripts/
-│   │   ├── init_db.py     # Create PostgreSQL tables & seed default accounts
-│   │   └── train_models.py# Train DistilBERT & Flan-T5-small on GPU
+│   │   ├── init_db.py     # Create PostgreSQL tables & seed default accounts + slots
+│   │   ├── generate_mental_health_data.py # Synthesize 1,000 Mental Health Support samples
+│   │   └── train_models.py# Train 4-class DistilBERT & Flan-T5-small on GPU
 │   ├── trained_models/    # Saved fine-tuned weights, tokenizers & training metrics
 │   ├── .env.example
 │   └── requirements.txt
@@ -121,29 +126,30 @@ CampusPulse/
 | `core/security.py` | `bcrypt` password hashing/verification (`hash_password`, `verify_password`) and JWT creation/decoding (`create_access_token`, `decode_access_token`). |
 | `core/dependencies.py` | FastAPI `Depends` guards: `get_current_user`, `require_student`, `require_department`, `require_admin`. |
 | `db/database.py` | Configures SQLAlchemy engine (`postgresql+psycopg://...`, `pool_pre_ping=True`), `SessionLocal`, `Base`, and `get_db`. |
-| `db/seed.py` | Idempotently seeds the 3 departments (`FIN`, `TECH`, `HOSTEL`), 3 department staff accounts, and 1 admin account. |
+| `db/seed.py` | Idempotently seeds all 4 departments (`FIN`, `TECH`, `HOSTEL`, `MENTAL`), 4 department staff accounts, 1 admin account, and initial `CounsellingSlot` openings. |
 | `models/department.py` | `Department` ORM table (`id`, `name`, `code`, `description`, `created_at`). |
 | `models/user.py` | `User` ORM table (`id`, `full_name`, `email`, `password_hash`, `role`, `student_roll_no`, `department_id`, `created_at`). |
-| `models/complaint.py` | `Complaint` (`complaint_code`, `original_text`, `clear_description`, `ai_identified_department`, `status`) and `ComplaintStatusHistory` (`old_status`, `new_status`, `old_department_name`, `new_department_name`, `note`, `updated_by_*`). |
-| `schemas/*.py` | Strict Pydantic v2 validation models (`auth.py`, `department.py`, `complaint.py`, `admin.py`) enforcing email format, minimum lengths, and allowed literals. |
-| `services/ai_service.py` | Singleton `LocalComplaintModels` loader and GPU/CPU inference pipeline for `DistilBERT` and `Flan-T5-small`. |
-| `services/complaint_service.py` | Shared query builder (`base_complaint_query`), uniform filtering (`apply_complaint_filters`), serialization, complaint creation, status updates, department reassignment, and admin statistics aggregation. |
+| `models/complaint.py` | `Complaint` (`complaint_code`, `original_text`, `clear_description`, `ai_identified_department`, `problem_category`, `priority`, `assigned_counsellor`, `followup_requested`, `status`) and `ComplaintStatusHistory`. |
+| `models/counselling_slot.py` | `CounsellingSlot` ORM table (`counsellor_name`, `slot_date`, `start_time`, `end_time`, `session_mode`, `status`, `complaint_id`, `student_id`, `session_notes`). |
+| `schemas/*.py` | Strict Pydantic v2 validation models (`auth.py`, `department.py`, `complaint.py`, `admin.py`) covering complaints, counselling slots, session completion, and follow-ups. |
+| `services/ai_service.py` | Singleton `LocalComplaintModels` loader and GPU/CPU inference pipeline for 4-class `DistilBERT`, `Flan-T5-small`, `infer_problem_category()`, and `infer_priority()`. |
+| `services/complaint_service.py` | Shared query builder (`base_complaint_query`), uniform filtering (`apply_complaint_filters`), serialization, complaint creation, counselling slot lifecycle (`create`, `book`, `complete`, `follow-up`), reassignment, and admin analytics. |
 | `routers/*.py` | Thin HTTP controllers (`auth_router.py`, `student_router.py`, `department_router.py`, `admin_router.py`). |
 
 ### B. Frontend Components (`frontend/src/`)
 | Component / File | Responsibility |
 |---|---|
-| `api/client.js` | Fetch wrapper injecting `Authorization: Bearer <token>`, handling `localStorage` session persistence and API calls. |
+| `api/client.js` | Fetch wrapper injecting `Authorization: Bearer <token>`, handling `localStorage` session persistence, complaints, counselling slots, booking, session completion, and follow-up calls. |
 | `utils/formatters.js` | Shared `STATUS_LIST` and `formatDateTime()` helper. |
 | `components/common/Navbar.jsx` | Sticky top bar displaying brand, role badge, user profile chip, and Sign Out button. |
-| `components/common/Badges.jsx` | Color-coded `StatusBadge` and `DepartmentBadge` components with Lucide icons. |
+| `components/common/Badges.jsx` | Color-coded `StatusBadge`, `DepartmentBadge` (including `Mental Health Support Department`), `PriorityBadge`, and `CategoryBadge`. |
 | `components/common/KpiCard.jsx` | Reusable dashboard metric card used across all three portals. |
 | `components/common/ComplaintFilters.jsx` | Reusable status pill bar and keyword search box. |
-| `components/complaints/ComplaintModal.jsx` | Slide-over drawer showing full complaint details, original vs. clear description, status/reassignment forms, and chronological history timeline. |
+| `components/complaints/ComplaintModal.jsx` | Slide-over drawer showing details, original vs. clear description, Mental Health slot booking picker, counsellor assignment, session completion notes form, follow-up trigger, and status timeline. |
 | `portals/AuthPortal.jsx` | Minimal centered login gateway with Student / Department / Admin tabs and Student registration toggle. |
-| `portals/StudentPortal.jsx` | Student KPIs, natural-language submission form, routing confirmation card, and filterable complaint tracker. |
-| `portals/DepartmentPortal.jsx` | Department-scoped KPIs and complaint management table. |
-| `portals/AdminPortal.jsx` | System KPIs, clickable department statistics cards with stacked progress bars, cross-department filterable table, and reassignment controls. |
+| `portals/StudentPortal.jsx` | Student KPIs, General vs. Mental Health request form, routing summary card, slot booking access, and filterable request tracker. |
+| `portals/DepartmentPortal.jsx` | Department-scoped KPIs, request queue, and (for Mental Health staff) Counselling Appointment Slots management panel. |
+| `portals/AdminPortal.jsx` | System KPIs, 4-department statistics cards with stacked progress bars, cross-department filterable table, and reassignment controls. |
 | `styles/*.css` | Modular stylesheets (`variables.css`, `auth.css`, `layout.css`, `tables-modal.css`) imported via `index.css`. |
 
 ---
@@ -151,9 +157,9 @@ CampusPulse/
 ## 5. Algorithms, Models & Implementation Details
 
 ### 5.1 Dataset Preparation (`data/complaints_dataset.csv`)
-- **Size & Balance**: `3,000` labeled complaints (`CMP-0001` to `CMP-3000`), balanced across all three classes (`1,000` Finance, `1,000` Technical Support, `1,000` Hostel Administration).
+- **Size & Balance**: `4,000` labeled records (`CMP-0001` to `CMP-4000`), balanced across all four classes (`1,000` Finance, `1,000` Technical Support, `1,000` Hostel Administration, `1,000` Mental Health Support generated by `backend/scripts/generate_mental_health_data.py`).
 - **Columns**: `complaint_id`, `complaint_text`, `department`, `clear_problem_description`.
-- **Splitting Strategy** (`backend/scripts/train_models.py`): Stratified `85% / 15%` split using `sklearn.model_selection.train_test_split(..., test_size=0.15, random_state=42, stratify=departments)` producing **`2,550` training rows** and **`450` held-out validation rows** (`150` per department).
+- **Splitting Strategy** (`backend/scripts/train_models.py`): Stratified `85% / 15%` split using `sklearn.model_selection.train_test_split(..., test_size=0.15, random_state=42, stratify=departments)` producing **`3,400` training rows** and **`600` held-out validation rows** (`150` per department).
 
 ### 5.2 Model 1 — Department Classification (`distilbert-base-uncased`)
 - **Where Used**:
@@ -161,12 +167,12 @@ CampusPulse/
   - Saved to `backend/trained_models/department_classifier/`.
   - Loaded once at startup and executed on every new complaint in `LocalComplaintModels.predict()` inside `backend/app/services/ai_service.py`.
 - **Architecture & Algorithm**:
-  - Base model: **DistilBERT** (`distilbert-base-uncased`), a 6-layer, 768-hidden, 12-head distilled Transformer encoder (~66M parameters) with a 3-class sequence classification head (`id2label` / `label2id` mapped to the 3 departments).
+  - Base model: **DistilBERT** (`distilbert-base-uncased`), a 6-layer, 768-hidden, 12-head distilled Transformer encoder (~66M parameters) with a 4-class sequence classification head (`id2label` / `label2id` mapped to all 4 departments).
   - Input tokenization: WordPiece tokenizer with `truncation=True`, `padding="max_length"`, `max_length=192`.
-  - Loss function: Multi-class Cross-Entropy loss over the 3 department logits.
+  - Loss function: Multi-class Cross-Entropy loss over the 4 department logits.
   - Optimization: `AdamW` (`lr=3e-5`, `weight_decay=0.01`), `batch_size=16` (train) / `32` (val), `4` epochs, linear learning rate scheduler with `10%` warmup steps (`get_linear_schedule_with_warmup`).
   - Precision & Hardware Acceleration: Trained on CUDA (`NVIDIA GeForce RTX 2050`) using PyTorch Automatic Mixed Precision (`torch.amp.autocast("cuda")` + `torch.amp.GradScaler("cuda")`).
-  - Model Selection: Evaluated on the 450-row validation set after every epoch and saved only when validation **Macro-F1** improves or ties best.
+  - Model Selection: Evaluated on the 600-row validation set after every epoch and saved only when validation **Macro-F1** improves or ties best.
   - Inference (`ai_service.py`): Runs under `torch.no_grad()`, applies `torch.argmax(logits, dim=-1)`, and normalizes through `_normalize_department()` against `VALID_DEPARTMENTS`.
 
 ### 5.3 Model 2 — Clear Problem Description Generation (`google/flan-t5-small`)
@@ -181,7 +187,11 @@ CampusPulse/
   - Model Selection: Best checkpoint selected by lowest held-out validation loss; generation quality evaluated on a 60-sample validation slice using unigram token F1 (`_token_f1()`).
   - Inference (`ai_service.py`): Runs under `torch.no_grad()` using **beam search decoding** (`num_beams=2`, `max_new_tokens=80`, `early_stopping=True`), followed by whitespace and terminal punctuation normalization.
 
-### 5.4 Security, RBAC & Atomic ID Algorithms
+### 5.4 Category Extraction, Priority Scoring & Slot Concurrency
+- **Category & Priority Extraction (`app/services/ai_service.py`)**: After Transformer classification, `infer_problem_category()` maps domain-specific issues (e.g., `Academic Stress`, `Sleep Difficulties`, `Loneliness & Isolation`, `Emotional Distress`, `Stress & Anxiety`, `Personal Coping Support`, `Counselling Request` for Mental Health Support) and `infer_priority()` assigns `Normal`, `High`, or `Urgent` based on clinical/operational severity indicators.
+- **Appointment Slot Lifecycle (`app/services/complaint_service.py`)**: Enforces single-booking integrity (`409 Conflict` if a slot is no longer `Available`), automatically links counsellor name & transitions status to `In Progress`, records session progress notes upon completion, and supports follow-up re-requests.
+
+### 5.5 Security, RBAC & Atomic ID Algorithms
 - **Password Hashing (`app/core/security.py`)**: Uses `bcrypt.hashpw()` with a per-password random salt (`bcrypt.gensalt()`) and constant-time comparison (`bcrypt.checkpw()`).
 - **Stateless JWT & RBAC (`app/core/security.py`, `app/core/dependencies.py`)**: Signs tokens with `HS256` (`sub=str(user_id)`, `role`, `exp`). Route dependencies enforce `student`, `department`, and `admin` roles; `department_router.py` additionally enforces `complaint.department_id == current_user.department_id` (`403 Forbidden` otherwise).
 - **Atomic Complaint Code Generation (`app/services/complaint_service.py`)**: Inserts the complaint row, runs `db.flush()` to obtain the PostgreSQL auto-incremented `id`, and formats `CP-{year}-{complaint.id:04d}` inside the same transaction so concurrent submissions never collide.
@@ -190,41 +200,43 @@ CampusPulse/
 
 ## 6. Training & Evaluation Benchmarks
 
-All training metrics below are recorded in `backend/trained_models/training_metrics.json` from executing `scripts/train_models.py` on **NVIDIA GeForce RTX 2050** (`PyTorch 2.6.0+cu124`, `CUDA 12.4`).
+All training metrics below are recorded in `backend/trained_models/training_metrics.json` from executing `scripts/train_models.py` on **NVIDIA GeForce RTX 2050** (`PyTorch 2.6.0+cu124`, `CUDA 12.4`, `4,000` rows: `train=3,400`, `val=600`).
 
 ### 6.1 Department Classifier (`distilbert-base-uncased`)
 | Epoch | Train Loss | Validation Accuracy | Validation Macro F1 |
 |---|---|---|---|
-| 1 / 4 | `0.3117` | `1.0000` | `1.0000` |
-| 2 / 4 | `0.0042` | `1.0000` | `1.0000` |
-| 3 / 4 | `0.0021` | `1.0000` | `1.0000` |
-| 4 / 4 | `0.0015` | `1.0000` | `1.0000` |
+| 1 / 4 | `0.3681` | `1.0000` | `1.0000` |
+| 2 / 4 | `0.0059` | `1.0000` | `1.0000` |
+| 3 / 4 | `0.0027` | `1.0000` | `1.0000` |
+| 4 / 4 | `0.0020` | `1.0000` | `1.0000` |
 
-- **Total Training Time**: `360.29 seconds` (~6.0 minutes)
-- **Held-Out Validation Set (`450` samples)**:
+- **Total Training Time**: `277.39 seconds` (~4.6 minutes)
+- **Held-Out Validation Set (`600` samples)**:
   - `Finance Department`: Precision `1.0000` | Recall `1.0000` | F1 `1.0000` (`support = 150`)
   - `Technical Support Department`: Precision `1.0000` | Recall `1.0000` | F1 `1.0000` (`support = 150`)
   - `Hostel Administration Department`: Precision `1.0000` | Recall `1.0000` | F1 `1.0000` (`support = 150`)
+  - `Mental Health Support Department`: Precision `1.0000` | Recall `1.0000` | F1 `1.0000` (`support = 150`)
 
 ### 6.2 Problem Summarizer (`google/flan-t5-small`)
 | Epoch | Train Loss | Validation Loss |
 |---|---|---|
-| 1 / 5 | `0.8402` | `0.0684` |
-| 2 / 5 | `0.0924` | `0.0111` |
-| 3 / 5 | `0.0350` | `0.0035` |
-| 4 / 5 | `0.0205` | `0.0026` |
-| 5 / 5 | `0.0150` | **`0.0024`** |
+| 1 / 5 | `0.8884` | `0.0637` |
+| 2 / 5 | `0.1013` | `0.0083` |
+| 3 / 5 | `0.0359` | `0.0035` |
+| 4 / 5 | `0.0200` | `0.0024` |
+| 5 / 5 | `0.0150` | **`0.0022`** |
 
-- **Total Training Time**: `792.91 seconds` (~13.2 minutes)
-- **Best Validation Loss**: `0.0024`
+- **Total Training Time**: `880.93 seconds` (~14.7 minutes)
+- **Best Validation Loss**: `0.0022`
 - **Validation Token F1 (60-sample slice)**: `1.0000`
 
 ### 6.3 Verified Unseen Inference Samples (CUDA)
-| Unseen Student Input | Predicted Department | Generated Problem Description |
-|---|---|---|
-| *"I paid my semester tuition fee of Rs. 45,000 online yesterday and got debited twice due to a gateway timeout. Please refund the duplicate charge."* | `Finance Department` | *Duplicate fee payment of Rs. 45,000 online for semester tuition fee and debited twice due to a gateway timeout.* |
-| *"Campus Wi-Fi in Block C lab keeps disconnecting every 10 minutes and projector is blank."* | `Technical Support Department` | *Campus Wi-Fi in Block C lab keeps disconnecting every 10 minutes and projector is blank.* |
-| *"The bathroom tap in Hostel Room 214 is leaking continuously and hot water geyser stopped working."* | `Hostel Administration Department` | *Plumbing issue in Hostel, Room 214: the bathroom tap is leaking continuously and hot water geyser stopped working.* |
+| Unseen Student Input | Predicted Department | Generated Problem Description | Category / Priority |
+|---|---|---|---|
+| *"I have a lot of academic pressure because of my upcoming exams. I am unable to concentrate on my studies, and I feel stressed every day. I need someone to guide me."* | `Mental Health Support Department` | *Student is experiencing academic pressure from upcoming exams, causing daily stress and difficulty concentrating.* | `Academic Stress` / `Normal` |
+| *"I paid my semester tuition fee twice via UPI and need a refund for the duplicate payment."* | `Finance Department` | *(E2E Verified Summary)* | `Refund & Overcharge` / `Normal` |
+| *"The Wi-Fi in Block C lab keeps disconnecting and the projector HDMI port is broken."* | `Technical Support Department` | *(E2E Verified Summary)* | `Network & Wi-Fi` / `Normal` |
+| *"The bathroom tap in Hostel Room 214 is leaking and the hot water geyser is not working."* | `Hostel Administration Department` | *(E2E Verified Summary)* | `Water & Plumbing` / `Normal` |
 
 ---
 

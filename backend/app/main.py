@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
 from app.core.config import settings
 from app.db.database import Base, SessionLocal, engine
@@ -12,8 +13,33 @@ from app.services.ai_service import preload_models
 
 
 def initialize_database() -> None:
-    """Create tables if missing and seed default departments, staff, and admin."""
+    """Create tables if missing, apply idempotent column upgrades, and seed defaults."""
     Base.metadata.create_all(bind=engine)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "ALTER TABLE complaints "
+                "ADD COLUMN IF NOT EXISTS problem_category VARCHAR(100) NOT NULL DEFAULT 'General Support'"
+            )
+        )
+        conn.execute(
+            text(
+                "ALTER TABLE complaints "
+                "ADD COLUMN IF NOT EXISTS priority VARCHAR(20) NOT NULL DEFAULT 'Normal'"
+            )
+        )
+        conn.execute(
+            text(
+                "ALTER TABLE complaints "
+                "ADD COLUMN IF NOT EXISTS assigned_counsellor VARCHAR(120)"
+            )
+        )
+        conn.execute(
+            text(
+                "ALTER TABLE complaints "
+                "ADD COLUMN IF NOT EXISTS followup_requested BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+        )
     db = SessionLocal()
     try:
         seed_database(db)

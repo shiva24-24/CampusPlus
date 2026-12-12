@@ -24,10 +24,12 @@ _LOAD_LOCK = threading.Lock()
 
 @dataclass(frozen=True)
 class AIAnalysisResult:
-    """Exact two primary outputs produced by the CampusPulse AI pipeline."""
+    """Outputs produced by the CampusPulse local AI analysis pipeline."""
 
     department: str
     clear_problem_description: str
+    problem_category: str
+    priority: str
 
 
 class LocalComplaintModels:
@@ -98,6 +100,8 @@ class LocalComplaintModels:
         return AIAnalysisResult(
             department=department,
             clear_problem_description=clear_desc,
+            problem_category=infer_problem_category(cleaned_input, department),
+            priority=infer_priority(cleaned_input),
         )
 
 
@@ -112,11 +116,159 @@ def _normalize_department(raw_dept: str) -> str:
     for dept in VALID_DEPARTMENTS:
         if dept.lower() == candidate:
             return dept
+    if "mental" in candidate or "counsel" in candidate or "wellbeing" in candidate:
+        return "Mental Health Support Department"
     if "finance" in candidate or "fee" in candidate:
         return "Finance Department"
     if "hostel" in candidate or "dorm" in candidate:
         return "Hostel Administration Department"
     return "Technical Support Department"
+
+
+_CATEGORY_RULES: dict[str, list[tuple[str, tuple[str, ...]]]] = {
+    "Mental Health Support Department": [
+        (
+            "Academic Stress",
+            (
+                "exam",
+                "study",
+                "studies",
+                "concentrat",
+                "grade",
+                "cgpa",
+                "gpa",
+                "assignment",
+                "deadline",
+                "academic",
+                "backlog",
+                "semester",
+                "thesis",
+                "presentation",
+                "placement",
+            ),
+        ),
+        (
+            "Sleep Difficulties",
+            ("sleep", "insomnia", "nightmare", "restless at night", "wake up"),
+        ),
+        (
+            "Loneliness & Isolation",
+            (
+                "lonely",
+                "loneliness",
+                "isolat",
+                "no friends",
+                "nobody to talk",
+                "homesick",
+                "left out",
+                "disconnected",
+                "alone",
+            ),
+        ),
+        (
+            "Emotional Distress",
+            (
+                "cry",
+                "crying",
+                "sad",
+                "empty",
+                "emotional",
+                "heartbroken",
+                "depress",
+                "low mood",
+                "hopeless",
+                "grief",
+            ),
+        ),
+        (
+            "Personal Coping Support",
+            (
+                "family",
+                "relationship",
+                "personal problem",
+                "conflict",
+                "cope",
+                "coping",
+                "breakup",
+                "argument",
+            ),
+        ),
+        (
+            "Stress & Anxiety",
+            ("anxious", "anxiety", "panic", "overwhelm", "nervous", "worried", "stress"),
+        ),
+        (
+            "Counselling Request",
+            ("counsellor", "counselor", "counselling", "counseling", "therapist", "guide me"),
+        ),
+    ],
+    "Finance Department": [
+        ("Scholarship & Stipend", ("scholarship", "stipend", "fellowship", "concession", "waiver")),
+        ("Refund & Overcharge", ("refund", "duplicate", "double", "overcharg", "excess")),
+        ("Fee & Fine Dispute", ("fine", "penalty", "late fee", "tuition", "fee")),
+        ("Payment & Receipt Issue", ("receipt", "challan", "transaction", "portal", "invoice")),
+    ],
+    "Technical Support Department": [
+        ("Network & Wi-Fi", ("wifi", "wi-fi", "internet", "network", "lan", "router", "bandwidth")),
+        ("Lab & Classroom IT", ("projector", "audio", "lab", "pc", "computer", "printer", "monitor")),
+        ("Portal & Account Access", ("lms", "portal", "login", "password", "moodle", "email", "sso")),
+    ],
+    "Hostel Administration Department": [
+        ("Mess & Dining", ("mess", "food", "dining", "canteen", "breakfast", "dinner")),
+        ("Water & Plumbing", ("water", "plumbing", "tap", "leak", "bathroom", "washroom", "drain")),
+        ("Electrical & Room Maintenance", ("electric", "fan", "light", "ac", "power", "socket", "switch", "bed", "door")),
+        ("Hostel Hygiene & Facilities", ("clean", "housekeep", "pest", "laundry", "security", "mosquito")),
+    ],
+}
+
+_URGENT_KEYWORDS = (
+    "suicide",
+    "self-harm",
+    "self harm",
+    "kill myself",
+    "end my life",
+    "harm myself",
+    "emergency",
+    "crisis",
+    "immediate danger",
+    "short circuit",
+    "fire",
+    "flooding",
+)
+
+_HIGH_PRIORITY_KEYWORDS = (
+    "panic attack",
+    "chest tightness",
+    "hopeless",
+    "breaking down",
+    "cannot cope",
+    "can't cope",
+    "haven't slept in days",
+    "unable to sleep for days",
+    "severely depressed",
+    "urgent",
+    "exam tomorrow",
+    "deadline today",
+)
+
+
+def infer_problem_category(text: str, department: str) -> str:
+    lowered = text.lower()
+    for category, keywords in _CATEGORY_RULES.get(department, []):
+        if any(kw in lowered for kw in keywords):
+            return category
+    if department == "Mental Health Support Department":
+        return "Mental Health Support"
+    return "General Support"
+
+
+def infer_priority(text: str) -> str:
+    lowered = text.lower()
+    if any(kw in lowered for kw in _URGENT_KEYWORDS):
+        return "Urgent"
+    if any(kw in lowered for kw in _HIGH_PRIORITY_KEYWORDS):
+        return "High"
+    return "Normal"
 
 
 def _clean_fallback_summary(complaint_text: str) -> str:

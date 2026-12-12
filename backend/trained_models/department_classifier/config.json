@@ -13,12 +13,14 @@
   "id2label": {
     "0": "Finance Department",
     "1": "Technical Support Department",
-    "2": "Hostel Administration Department"
+    "2": "Hostel Administration Department",
+    "3": "Mental Health Support Department"
   },
   "initializer_range": 0.02,
   "label2id": {
     "Finance Department": 0,
     "Hostel Administration Department": 2,
+    "Mental Health Support Department": 3,
     "Technical Support Department": 1
   },
   "max_position_embeddings": 512,

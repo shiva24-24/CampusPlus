@@ -7,11 +7,23 @@ from sqlalchemy.orm import Session
 from app.core.dependencies import require_department
 from app.db.database import get_db
 from app.models import Complaint, User
-from app.schemas import ComplaintOut, StatusUpdateRequest
+from app.schemas import (
+    AssignCounsellorRequest,
+    ComplaintOut,
+    CompleteSessionRequest,
+    CounsellingSlotCreateRequest,
+    CounsellingSlotOut,
+    StatusUpdateRequest,
+)
 from app.services.complaint_service import (
     apply_complaint_filters,
+    assign_counsellor_to_complaint,
     base_complaint_query,
+    complete_counselling_session,
+    create_counselling_slot,
+    delete_counselling_slot,
     get_complaint_or_404,
+    list_department_counselling_slots,
     serialize_complaint,
     update_complaint_status,
 )
@@ -82,4 +94,89 @@ def update_department_complaint_status(
     _ensure_department_ownership(complaint, current_user)
     return update_complaint_status(
         db, complaint, current_user, payload.status, payload.note
+    )
+
+
+@router.patch(
+    "/complaints/{complaint_code}/assign-counsellor",
+    response_model=ComplaintOut,
+    summary="Assign a counsellor to a Mental Health Support request",
+)
+def assign_counsellor(
+    complaint_code: str,
+    payload: AssignCounsellorRequest,
+    current_user: User = Depends(require_department),
+    db: Session = Depends(get_db),
+):
+    complaint = get_complaint_or_404(db, complaint_code)
+    _ensure_department_ownership(complaint, current_user)
+    return assign_counsellor_to_complaint(
+        db, complaint, current_user, payload.counsellor_name, payload.note
+    )
+
+
+@router.get(
+    "/counselling/slots",
+    response_model=list[CounsellingSlotOut],
+    summary="List all counselling slots managed by the Mental Health Support Department",
+)
+def list_department_slots(
+    current_user: User = Depends(require_department),
+    db: Session = Depends(get_db),
+):
+    return list_department_counselling_slots(db, current_user)
+
+
+@router.post(
+    "/counselling/slots",
+    response_model=CounsellingSlotOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Publish a new available counselling slot",
+)
+def publish_counselling_slot(
+    payload: CounsellingSlotCreateRequest,
+    current_user: User = Depends(require_department),
+    db: Session = Depends(get_db),
+):
+    return create_counselling_slot(
+        db,
+        current_user,
+        counsellor_name=payload.counsellor_name,
+        slot_date=payload.slot_date,
+        start_time=payload.start_time,
+        end_time=payload.end_time,
+        session_mode=payload.session_mode,
+    )
+
+
+@router.delete(
+    "/counselling/slots/{slot_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove an unbooked counselling slot",
+)
+def remove_counselling_slot(
+    slot_id: int,
+    current_user: User = Depends(require_department),
+    db: Session = Depends(get_db),
+):
+    delete_counselling_slot(db, current_user, slot_id)
+
+
+@router.patch(
+    "/counselling/slots/{slot_id}/complete",
+    response_model=CounsellingSlotOut,
+    summary="Mark a booked counselling session complete with confidential progress notes",
+)
+def complete_slot_session(
+    slot_id: int,
+    payload: CompleteSessionRequest,
+    current_user: User = Depends(require_department),
+    db: Session = Depends(get_db),
+):
+    return complete_counselling_session(
+        db,
+        current_user,
+        slot_id,
+        payload.session_notes,
+        payload.mark_resolved,
     )

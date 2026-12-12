@@ -1,6 +1,6 @@
 """Complaint and ComplaintStatusHistory ORM models."""
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
 
 from app.db.database import Base
@@ -13,9 +13,11 @@ VALID_STATUSES = (
     "Resolved",
 )
 
+VALID_PRIORITIES = ("Normal", "High", "Urgent")
+
 
 class Complaint(Base):
-    """Campus complaint submitted by a student and routed by AI."""
+    """Campus complaint or support request submitted by a student and routed by AI."""
 
     __tablename__ = "complaints"
 
@@ -33,6 +35,10 @@ class Complaint(Base):
     original_text = Column(Text, nullable=False)
     clear_description = Column(Text, nullable=False)
     ai_identified_department = Column(String(100), nullable=False)
+    problem_category = Column(String(100), nullable=False, default="General Support")
+    priority = Column(String(20), nullable=False, default="Normal")
+    assigned_counsellor = Column(String(120), nullable=True)
+    followup_requested = Column(Boolean, nullable=False, default=False)
     status = Column(String(30), nullable=False, default="Assigned", index=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at = Column(
@@ -49,10 +55,15 @@ class Complaint(Base):
         cascade="all, delete-orphan",
         order_by="ComplaintStatusHistory.created_at.asc()",
     )
+    counselling_slots = relationship(
+        "CounsellingSlot",
+        back_populates="complaint",
+        order_by="CounsellingSlot.slot_date.asc(), CounsellingSlot.start_time.asc()",
+    )
 
 
 class ComplaintStatusHistory(Base):
-    """Audit trail of every status change or department reassignment."""
+    """Audit trail of every status change, counsellor assignment, or reassignment."""
 
     __tablename__ = "complaint_status_history"
 

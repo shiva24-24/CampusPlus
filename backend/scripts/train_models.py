@@ -38,6 +38,7 @@ DEPARTMENTS = [
     "Finance Department",
     "Technical Support Department",
     "Hostel Administration Department",
+    "Mental Health Support Department",
 ]
 LABEL2ID = {label: idx for idx, label in enumerate(DEPARTMENTS)}
 ID2LABEL = {idx: label for idx, label in enumerate(DEPARTMENTS)}

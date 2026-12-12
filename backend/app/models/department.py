@@ -15,6 +15,7 @@ VALID_DEPARTMENTS = (
     "Finance Department",
     "Technical Support Department",
     "Hostel Administration Department",
+    "Mental Health Support Department",
 )
 
 

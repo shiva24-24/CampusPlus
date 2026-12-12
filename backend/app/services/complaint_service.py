@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.models import (
     Complaint,
     ComplaintStatusHistory,
+    CounsellingSlot,
     Department,
     User,
     VALID_STATUSES,
@@ -17,12 +18,13 @@ from app.models import (
 from app.schemas import (
     AdminStatsOut,
     ComplaintOut,
+    CounsellingSlotOut,
     DepartmentStatOut,
     StatusHistoryOut,
     StudentSummaryOut,
     UserOut,
 )
-from app.services.ai_service import analyze_complaint
+from app.services.ai_service import analyze_complaint, infer_problem_category
 
 
 def build_user_out(user: User) -> UserOut:
@@ -39,8 +41,34 @@ def build_user_out(user: User) -> UserOut:
     )
 
 
+def serialize_counselling_slot(
+    slot: CounsellingSlot, *, complaint_code: Optional[str] = None
+) -> CounsellingSlotOut:
+    """Serialize a CounsellingSlot ORM instance."""
+    resolved_code = complaint_code or (
+        slot.complaint.complaint_code if slot.complaint else None
+    )
+    return CounsellingSlotOut(
+        id=slot.id,
+        department_id=slot.department_id,
+        counsellor_name=slot.counsellor_name,
+        slot_date=slot.slot_date,
+        start_time=slot.start_time,
+        end_time=slot.end_time,
+        session_mode=slot.session_mode,
+        status=slot.status,
+        complaint_id=slot.complaint_id,
+        complaint_code=resolved_code,
+        student_id=slot.student_id,
+        student_name=slot.student.full_name if slot.student else None,
+        session_notes=slot.session_notes,
+        created_at=slot.created_at,
+        updated_at=slot.updated_at,
+    )
+
+
 def serialize_complaint(complaint: Complaint) -> ComplaintOut:
-    """Serialize a Complaint ORM instance with student and status history."""
+    """Serialize a Complaint ORM instance with student, history, and counselling slots."""
     return ComplaintOut(
         id=complaint.id,
         complaint_code=complaint.complaint_code,
@@ -48,6 +76,10 @@ def serialize_complaint(complaint: Complaint) -> ComplaintOut:
         original_text=complaint.original_text,
         clear_description=complaint.clear_description,
         ai_identified_department=complaint.ai_identified_department,
+        problem_category=complaint.problem_category,
+        priority=complaint.priority,
+        assigned_counsellor=complaint.assigned_counsellor,
+        followup_requested=complaint.followup_requested,
         department_id=complaint.department_id,
         department_name=complaint.department.name,
         student=StudentSummaryOut(
@@ -72,6 +104,10 @@ def serialize_complaint(complaint: Complaint) -> ComplaintOut:
             )
             for item in complaint.status_history
         ],
+        counselling_slots=[
+            serialize_counselling_slot(s, complaint_code=complaint.complaint_code)
+            for s in complaint.counselling_slots
+        ],
     )
 
 
@@ -81,6 +117,7 @@ def base_complaint_query(db: Session):
         joinedload(Complaint.student),
         joinedload(Complaint.department),
         joinedload(Complaint.status_history),
+        joinedload(Complaint.counselling_slots).joinedload(CounsellingSlot.student),
     )
 
 
@@ -124,6 +161,7 @@ def apply_complaint_filters(
                 Complaint.complaint_code.ilike(term),
                 Complaint.original_text.ilike(term),
                 Complaint.clear_description.ilike(term),
+                Complaint.problem_category.ilike(term),
                 User.full_name.ilike(term),
                 User.email.ilike(term),
                 User.student_roll_no.ilike(term),
@@ -134,14 +172,23 @@ def apply_complaint_filters(
 
 
 def create_student_complaint(
-    db: Session, student: User, complaint_text: str
+    db: Session,
+    student: User,
+    complaint_text: str,
+    preferred_department: Optional[str] = None,
 ) -> ComplaintOut:
     """Analyze complaint with local models, assign department, and persist."""
     ai_result = analyze_complaint(complaint_text)
+    target_department_name = preferred_department or ai_result.department
+    problem_category = (
+        infer_problem_category(complaint_text, target_department_name)
+        if preferred_department and preferred_department != ai_result.department
+        else ai_result.problem_category
+    )
 
     department = (
         db.query(Department)
-        .filter(Department.name == ai_result.department)
+        .filter(Department.name == target_department_name)
         .first()
     )
     if department is None:
@@ -158,6 +205,8 @@ def create_student_complaint(
         original_text=complaint_text,
         clear_description=ai_result.clear_problem_description,
         ai_identified_department=ai_result.department,
+        problem_category=problem_category,
+        priority=ai_result.priority,
         status="Assigned",
     )
     db.add(complaint)
@@ -172,7 +221,7 @@ def create_student_complaint(
             new_status="Assigned",
             old_department_name=None,
             new_department_name=department.name,
-            note=f"Complaint submitted and assigned to {department.name}.",
+            note=f"Request submitted ({problem_category}, Priority: {ai_result.priority}) and assigned to {department.name}.",
             updated_by_id=student.id,
             updated_by_name=student.full_name,
             updated_by_role="student",
@@ -322,3 +371,330 @@ def compute_admin_stats(db: Session) -> AdminStatsOut:
         total_students=int(total_students),
         departments=dept_stats,
     )
+
+
+MENTAL_HEALTH_DEPARTMENT = "Mental Health Support Department"
+
+
+def _require_mental_health_department(department: Department) -> None:
+    if department.name != MENTAL_HEALTH_DEPARTMENT:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Counselling scheduling is only managed by the Mental Health Support Department.",
+        )
+
+
+def list_available_counselling_slots(db: Session) -> list[CounsellingSlotOut]:
+    """List open appointment slots available for students to book."""
+    dept = (
+        db.query(Department)
+        .filter(Department.name == MENTAL_HEALTH_DEPARTMENT)
+        .first()
+    )
+    if dept is None:
+        return []
+    slots = (
+        db.query(CounsellingSlot)
+        .filter(
+            CounsellingSlot.department_id == dept.id,
+            CounsellingSlot.status == "Available",
+        )
+        .order_by(CounsellingSlot.slot_date.asc(), CounsellingSlot.start_time.asc())
+        .all()
+    )
+    return [serialize_counselling_slot(s) for s in slots]
+
+
+def list_department_counselling_slots(
+    db: Session, staff_user: User
+) -> list[CounsellingSlotOut]:
+    """List all counselling slots belonging to the Mental Health department."""
+    _require_mental_health_department(staff_user.department)
+    slots = (
+        db.query(CounsellingSlot)
+        .options(
+            joinedload(CounsellingSlot.complaint),
+            joinedload(CounsellingSlot.student),
+        )
+        .filter(CounsellingSlot.department_id == staff_user.department_id)
+        .order_by(CounsellingSlot.slot_date.asc(), CounsellingSlot.start_time.asc())
+        .all()
+    )
+    return [serialize_counselling_slot(s) for s in slots]
+
+
+def create_counselling_slot(
+    db: Session,
+    staff_user: User,
+    *,
+    counsellor_name: str,
+    slot_date: str,
+    start_time: str,
+    end_time: str,
+    session_mode: str,
+) -> CounsellingSlotOut:
+    """Publish a new available counselling slot for student booking."""
+    _require_mental_health_department(staff_user.department)
+    slot = CounsellingSlot(
+        department_id=staff_user.department_id,
+        counsellor_name=counsellor_name,
+        slot_date=slot_date,
+        start_time=start_time,
+        end_time=end_time,
+        session_mode=session_mode,
+        status="Available",
+        created_by_id=staff_user.id,
+    )
+    db.add(slot)
+    db.commit()
+    db.refresh(slot)
+    return serialize_counselling_slot(slot)
+
+
+def delete_counselling_slot(db: Session, staff_user: User, slot_id: int) -> None:
+    """Remove an unbooked counselling slot."""
+    _require_mental_health_department(staff_user.department)
+    slot = (
+        db.query(CounsellingSlot)
+        .filter(
+            CounsellingSlot.id == slot_id,
+            CounsellingSlot.department_id == staff_user.department_id,
+        )
+        .first()
+    )
+    if slot is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Counselling slot not found.",
+        )
+    if slot.status in ("Booked", "Completed"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot delete a slot that is already {slot.status.lower()}.",
+        )
+    db.delete(slot)
+    db.commit()
+
+
+def assign_counsellor_to_complaint(
+    db: Session,
+    complaint: Complaint,
+    staff_user: User,
+    counsellor_name: str,
+    note: Optional[str],
+) -> ComplaintOut:
+    """Assign a counsellor to a Mental Health support request."""
+    _require_mental_health_department(complaint.department)
+    old_status = complaint.status
+    new_status = "Under Review" if old_status == "Assigned" else old_status
+
+    complaint.assigned_counsellor = counsellor_name
+    complaint.status = new_status
+    complaint.updated_at = datetime.now(timezone.utc)
+
+    db.add(
+        ComplaintStatusHistory(
+            complaint_id=complaint.id,
+            old_status=old_status,
+            new_status=new_status,
+            note=note or f"Assigned to counsellor {counsellor_name}.",
+            updated_by_id=staff_user.id,
+            updated_by_name=staff_user.full_name,
+            updated_by_role=staff_user.role,
+        )
+    )
+    db.commit()
+    refreshed = base_complaint_query(db).filter(Complaint.id == complaint.id).first()
+    return serialize_complaint(refreshed)
+
+
+def book_counselling_slot(
+    db: Session, student: User, complaint_code: str, slot_id: int
+) -> ComplaintOut:
+    """Book an available counselling slot for a student's Mental Health request."""
+    complaint = (
+        base_complaint_query(db)
+        .filter(
+            Complaint.complaint_code == complaint_code,
+            Complaint.student_id == student.id,
+        )
+        .first()
+    )
+    if complaint is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Support request not found.",
+        )
+    if complaint.department.name != MENTAL_HEALTH_DEPARTMENT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Appointment scheduling is only available for Mental Health Support requests.",
+        )
+
+    active_booked = any(s.status == "Booked" for s in complaint.counselling_slots)
+    if active_booked:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="An active appointment is already booked for this request.",
+        )
+
+    slot = (
+        db.query(CounsellingSlot)
+        .filter(
+            CounsellingSlot.id == slot_id,
+            CounsellingSlot.department_id == complaint.department_id,
+        )
+        .first()
+    )
+    if slot is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Counselling slot not found.",
+        )
+    if slot.status != "Available":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Selected counselling slot is no longer available.",
+        )
+
+    now = datetime.now(timezone.utc)
+    slot.status = "Booked"
+    slot.complaint_id = complaint.id
+    slot.student_id = student.id
+    slot.updated_at = now
+
+    old_status = complaint.status
+    new_status = "In Progress" if old_status in ("Assigned", "Under Review") else old_status
+    if not complaint.assigned_counsellor:
+        complaint.assigned_counsellor = slot.counsellor_name
+    complaint.followup_requested = False
+    complaint.status = new_status
+    complaint.updated_at = now
+
+    db.add(
+        ComplaintStatusHistory(
+            complaint_id=complaint.id,
+            old_status=old_status,
+            new_status=new_status,
+            note=(
+                f"Appointment booked with {slot.counsellor_name} on "
+                f"{slot.slot_date} ({slot.start_time} - {slot.end_time}, {slot.session_mode})."
+            ),
+            updated_by_id=student.id,
+            updated_by_name=student.full_name,
+            updated_by_role="student",
+        )
+    )
+    db.commit()
+    refreshed = base_complaint_query(db).filter(Complaint.id == complaint.id).first()
+    return serialize_complaint(refreshed)
+
+
+def complete_counselling_session(
+    db: Session,
+    staff_user: User,
+    slot_id: int,
+    session_notes: str,
+    mark_resolved: bool,
+) -> CounsellingSlotOut:
+    """Record session completion and counsellor progress notes securely."""
+    _require_mental_health_department(staff_user.department)
+    slot = (
+        db.query(CounsellingSlot)
+        .options(
+            joinedload(CounsellingSlot.complaint),
+            joinedload(CounsellingSlot.student),
+        )
+        .filter(
+            CounsellingSlot.id == slot_id,
+            CounsellingSlot.department_id == staff_user.department_id,
+        )
+        .first()
+    )
+    if slot is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Counselling slot not found.",
+        )
+    if slot.status != "Booked" or slot.complaint is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only booked counselling sessions can be marked completed.",
+        )
+
+    now = datetime.now(timezone.utc)
+    slot.status = "Completed"
+    slot.session_notes = session_notes
+    slot.updated_at = now
+
+    complaint = slot.complaint
+    old_status = complaint.status
+    new_status = "Resolved" if mark_resolved else "In Progress"
+    complaint.status = new_status
+    complaint.updated_at = now
+
+    db.add(
+        ComplaintStatusHistory(
+            complaint_id=complaint.id,
+            old_status=old_status,
+            new_status=new_status,
+            note=(
+                f"Counselling session completed with {slot.counsellor_name}. "
+                f"Summary: {session_notes}"
+            ),
+            updated_by_id=staff_user.id,
+            updated_by_name=staff_user.full_name,
+            updated_by_role=staff_user.role,
+        )
+    )
+    db.commit()
+    db.refresh(slot)
+    return serialize_counselling_slot(slot)
+
+
+def request_followup_session(
+    db: Session,
+    student: User,
+    complaint_code: str,
+    note: Optional[str],
+) -> ComplaintOut:
+    """Allow a student to request a follow-up counselling appointment."""
+    complaint = (
+        base_complaint_query(db)
+        .filter(
+            Complaint.complaint_code == complaint_code,
+            Complaint.student_id == student.id,
+        )
+        .first()
+    )
+    if complaint is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Support request not found.",
+        )
+    if complaint.department.name != MENTAL_HEALTH_DEPARTMENT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Follow-up counselling requests apply to Mental Health Support cases.",
+        )
+
+    old_status = complaint.status
+    new_status = "In Progress" if old_status == "Resolved" else old_status
+    complaint.followup_requested = True
+    complaint.status = new_status
+    complaint.updated_at = datetime.now(timezone.utc)
+
+    db.add(
+        ComplaintStatusHistory(
+            complaint_id=complaint.id,
+            old_status=old_status,
+            new_status=new_status,
+            note=note or "Student requested a follow-up counselling appointment.",
+            updated_by_id=student.id,
+            updated_by_name=student.full_name,
+            updated_by_role="student",
+        )
+    )
+    db.commit()
+    refreshed = base_complaint_query(db).filter(Complaint.id == complaint.id).first()
+    return serialize_complaint(refreshed)

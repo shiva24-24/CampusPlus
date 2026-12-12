@@ -508,6 +508,33 @@
 .dept-finance { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
 .dept-tech { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
 .dept-hostel { background: #f5f3ff; color: #6d28d9; border: 1px solid #ddd6fe; }
+.dept-mental { background: #f0fdfa; color: #0f766e; border: 1px solid #99f6e4; }
+
+.priority-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.priority-normal { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+.priority-high { background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; }
+.priority-urgent { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+
+.category-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  background: #f8fafc;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
 
 .empty-state {
   padding: 42px 16px;

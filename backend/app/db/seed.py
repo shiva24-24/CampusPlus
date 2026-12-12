@@ -1,10 +1,11 @@
 """Database initialization and seeding for departments, staff, and admin."""
 
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password
-from app.models import Department, User
+from app.models import CounsellingSlot, Department, User
 
 DEFAULT_DEPARTMENTS = [
     {
@@ -21,6 +22,11 @@ DEFAULT_DEPARTMENTS = [
         "name": "Hostel Administration Department",
         "code": "HOSTEL",
         "description": "Handles hostel room maintenance, mess/dining, water/electricity, plumbing, and residential facilities.",
+    },
+    {
+        "name": "Mental Health Support Department",
+        "code": "MENTAL",
+        "description": "Provides student counselling, stress and anxiety support, academic pressure guidance, emotional wellbeing, and appointment scheduling.",
     },
 ]
 
@@ -52,6 +58,13 @@ DEFAULT_STAFF_AND_ADMIN = [
         "password": "Hostel@Dept2026",
         "role": "department",
         "department_name": "Hostel Administration Department",
+    },
+    {
+        "full_name": "Mental Health Counselling Staff",
+        "email": "mentalhealth@campuspulse.edu",
+        "password": "MentalHealth@Dept2026",
+        "role": "department",
+        "department_name": "Mental Health Support Department",
     },
 ]
 
@@ -93,5 +106,72 @@ def seed_database(db: Session) -> None:
                 department_id=dept_id,
             )
             db.add(user)
+
+    db.flush()
+
+    mental_dept = dept_map.get("Mental Health Support Department")
+    if mental_dept is not None:
+        has_slots = (
+            db.query(CounsellingSlot.id)
+            .filter(CounsellingSlot.department_id == mental_dept.id)
+            .first()
+        )
+        if has_slots is None:
+            staff_user = (
+                db.query(User)
+                .filter(User.email == "mentalhealth@campuspulse.edu")
+                .first()
+            )
+            base_date = datetime.now(timezone.utc).date()
+            default_slots = [
+                {
+                    "counsellor_name": "Dr. Ananya Sharma",
+                    "slot_date": (base_date + timedelta(days=1)).isoformat(),
+                    "start_time": "10:00 AM",
+                    "end_time": "10:45 AM",
+                    "session_mode": "In-Person",
+                },
+                {
+                    "counsellor_name": "Dr. Ananya Sharma",
+                    "slot_date": (base_date + timedelta(days=1)).isoformat(),
+                    "start_time": "02:30 PM",
+                    "end_time": "03:15 PM",
+                    "session_mode": "Online Video",
+                },
+                {
+                    "counsellor_name": "Dr. Vikram Nair",
+                    "slot_date": (base_date + timedelta(days=2)).isoformat(),
+                    "start_time": "11:00 AM",
+                    "end_time": "11:45 AM",
+                    "session_mode": "In-Person",
+                },
+                {
+                    "counsellor_name": "Ms. Meera Iyer",
+                    "slot_date": (base_date + timedelta(days=2)).isoformat(),
+                    "start_time": "04:00 PM",
+                    "end_time": "04:45 PM",
+                    "session_mode": "Online Video",
+                },
+                {
+                    "counsellor_name": "Dr. Vikram Nair",
+                    "slot_date": (base_date + timedelta(days=3)).isoformat(),
+                    "start_time": "09:30 AM",
+                    "end_time": "10:15 AM",
+                    "session_mode": "In-Person",
+                },
+            ]
+            for slot_item in default_slots:
+                db.add(
+                    CounsellingSlot(
+                        department_id=mental_dept.id,
+                        counsellor_name=slot_item["counsellor_name"],
+                        slot_date=slot_item["slot_date"],
+                        start_time=slot_item["start_time"],
+                        end_time=slot_item["end_time"],
+                        session_mode=slot_item["session_mode"],
+                        status="Available",
+                        created_by_id=staff_user.id if staff_user else None,
+                    )
+                )
 
     db.commit()

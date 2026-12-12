@@ -13,7 +13,12 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { STATUS_LIST, formatDateTime } from '../utils/formatters';
-import { DepartmentBadge, StatusBadge } from '../components/common/Badges';
+import {
+  CategoryBadge,
+  DepartmentBadge,
+  PriorityBadge,
+  StatusBadge,
+} from '../components/common/Badges';
 import KpiCard from '../components/common/KpiCard';
 import ComplaintModal from '../components/complaints/ComplaintModal';
 
@@ -304,6 +309,13 @@ export default function AdminPortal() {
                       </td>
                       <td>
                         <div className="table-desc-cell">
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 4 }}>
+                            <CategoryBadge category={item.problem_category} />
+                            <PriorityBadge priority={item.priority} />
+                            {item.followup_requested && (
+                              <span className="followup-banner">Follow-up Requested</span>
+                            )}
+                          </div>
                           <p>{item.clear_description}</p>
                         </div>
                       </td>

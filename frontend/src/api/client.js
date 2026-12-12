@@ -83,15 +83,36 @@ export const api = {
     return request('/departments');
   },
 
-  submitComplaint(complaint_text) {
+  submitComplaint(complaint_text, preferred_department = null) {
     return request('/student/complaints', {
       method: 'POST',
-      body: JSON.stringify({ complaint_text }),
+      body: JSON.stringify({
+        complaint_text,
+        preferred_department: preferred_department || null,
+      }),
     });
   },
 
   getStudentComplaints() {
     return request('/student/complaints');
+  },
+
+  getAvailableCounsellingSlots() {
+    return request('/student/counselling/slots');
+  },
+
+  bookCounsellingSlot(complaintCode, slotId) {
+    return request(`/student/complaints/${encodeURIComponent(complaintCode)}/book-slot`, {
+      method: 'POST',
+      body: JSON.stringify({ slot_id: slotId }),
+    });
+  },
+
+  requestFollowUp(complaintCode, note = null) {
+    return request(`/student/complaints/${encodeURIComponent(complaintCode)}/follow-up`, {
+      method: 'POST',
+      body: JSON.stringify({ note }),
+    });
   },
 
   getDepartmentComplaints({ status, search } = {}) {
@@ -104,6 +125,37 @@ export const api = {
 
   updateDepartmentStatus(complaintCode, payload) {
     return request(`/department/complaints/${encodeURIComponent(complaintCode)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  assignCounsellor(complaintCode, payload) {
+    return request(`/department/complaints/${encodeURIComponent(complaintCode)}/assign-counsellor`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getDepartmentCounsellingSlots() {
+    return request('/department/counselling/slots');
+  },
+
+  createCounsellingSlot(payload) {
+    return request('/department/counselling/slots', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteCounsellingSlot(slotId) {
+    return request(`/department/counselling/slots/${slotId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  completeCounsellingSession(slotId, payload) {
+    return request(`/department/counselling/slots/${slotId}/complete`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
     });

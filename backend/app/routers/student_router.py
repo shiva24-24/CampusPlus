@@ -6,10 +6,19 @@ from sqlalchemy.orm import Session
 from app.core.dependencies import require_student
 from app.db.database import get_db
 from app.models import Complaint, User
-from app.schemas import ComplaintCreateRequest, ComplaintOut
+from app.schemas import (
+    BookSlotRequest,
+    ComplaintCreateRequest,
+    ComplaintOut,
+    CounsellingSlotOut,
+    FollowUpRequest,
+)
 from app.services.complaint_service import (
     base_complaint_query,
+    book_counselling_slot,
     create_student_complaint,
+    list_available_counselling_slots,
+    request_followup_session,
     serialize_complaint,
 )
 
@@ -20,14 +29,19 @@ router = APIRouter(prefix="/api/student", tags=["Student Portal"])
     "/complaints",
     response_model=ComplaintOut,
     status_code=status.HTTP_201_CREATED,
-    summary="Submit a complaint and route it automatically",
+    summary="Submit a complaint or mental health support request",
 )
 def submit_complaint(
     payload: ComplaintCreateRequest,
     current_user: User = Depends(require_student),
     db: Session = Depends(get_db),
 ):
-    return create_student_complaint(db, current_user, payload.complaint_text)
+    return create_student_complaint(
+        db,
+        current_user,
+        payload.complaint_text,
+        preferred_department=payload.preferred_department,
+    )
 
 
 @router.get(
@@ -72,3 +86,43 @@ def get_my_complaint(
             detail="Complaint not found.",
         )
     return serialize_complaint(complaint)
+
+
+@router.get(
+    "/counselling/slots",
+    response_model=list[CounsellingSlotOut],
+    summary="List available counselling appointment slots",
+)
+def get_available_counselling_slots(
+    _current_user: User = Depends(require_student),
+    db: Session = Depends(get_db),
+):
+    return list_available_counselling_slots(db)
+
+
+@router.post(
+    "/complaints/{complaint_code}/book-slot",
+    response_model=ComplaintOut,
+    summary="Book an available counselling slot for a Mental Health Support request",
+)
+def book_slot_for_complaint(
+    complaint_code: str,
+    payload: BookSlotRequest,
+    current_user: User = Depends(require_student),
+    db: Session = Depends(get_db),
+):
+    return book_counselling_slot(db, current_user, complaint_code, payload.slot_id)
+
+
+@router.post(
+    "/complaints/{complaint_code}/follow-up",
+    response_model=ComplaintOut,
+    summary="Request a follow-up counselling appointment",
+)
+def request_followup_for_complaint(
+    complaint_code: str,
+    payload: FollowUpRequest,
+    current_user: User = Depends(require_student),
+    db: Session = Depends(get_db),
+):
+    return request_followup_session(db, current_user, complaint_code, payload.note)
